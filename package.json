@@ -39,7 +39,7 @@
   "devDependencies": {
     "@commitlint/cli": "^20.1.0",
     "@commitlint/config-conventional": "^20.0.0",
-    "@imapps/dev-scripts": "0.1.0",
+    "@imapps/dev-scripts": "9.0.0",
     "@playwright/test": "1.65.0",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.0",
@@ -54,7 +54,7 @@
     "mongodb": "^7.2.0",
     "semantic-release": "^24.2.0",
     "typescript": "^5.9.2",
-    "@imapps/oxc-config": "7.0.1",
+    "@imapps/oxc-config": "9.0.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },

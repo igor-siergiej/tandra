@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'bun:test';
 
-import { errorHandler } from '@imapps/api-utils/hono';
 import type { DiscoveryRecipe } from '@tandra/types';
 import { Hono } from 'hono';
 
 import type { DiscoveryCopyService } from '../../domain/DiscoveryCopyService';
 import { DiscoveryService } from '../../domain/DiscoveryService';
 import type { DiscoveryIndex } from '../../domain/DiscoveryService/types';
+import { errorHandler } from '../../infrastructure/errorHandler';
 import { MongoDiscoveryRecipeRepository } from '../../infrastructure/MongoDiscoveryRecipeRepository';
 import type { HonoVars } from '../handlerUtils';
 import { createDiscoveryHandlers } from './index';

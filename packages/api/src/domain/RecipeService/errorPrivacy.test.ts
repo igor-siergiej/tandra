@@ -61,5 +61,6 @@ it('logs a failed recipe by id without recipe text echoed by the persistence err
     for (const text of [title, ingredient, instruction]) {
         expect(logged).not.toContain(text);
     }
+
     expect(logger.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ recipeId: 'recipe-119' }));
 });
