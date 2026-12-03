@@ -53,7 +53,7 @@
     "dotenv-cli": "^10.0.0",
     "mongodb": "^7.2.0",
     "semantic-release": "^24.2.0",
-    "typescript": "^5.9.2",
+    "typescript": "^7.0.2",
     "@imapps/oxc-config": "9.1.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"

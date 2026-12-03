@@ -5,6 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "target": "ESNext",
+    "strict": false,
     "noImplicitAny": true,
     "preserveConstEnums": true,
     "noUnusedLocals": true,
