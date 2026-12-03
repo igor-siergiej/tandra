@@ -1,8 +1,7 @@
 import type { Logger } from '@imapps/api-utils';
+import { legacyErrorHandler } from '@imapps/api-utils/hono';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-
-import { errorHandler } from './errorHandler';
 
 interface AppOptions {
     logger: Logger;
@@ -32,7 +31,7 @@ export const createApp = ({ logger, allowedOrigins }: AppOptions) => {
             durationMs: Date.now() - started,
         });
     });
-    app.onError(errorHandler);
+    app.onError(legacyErrorHandler);
 
     return app;
 };

@@ -7,8 +7,8 @@
       "devDependencies": {
         "@commitlint/cli": "^20.1.0",
         "@commitlint/config-conventional": "^20.0.0",
-        "@imapps/dev-scripts": "9.0.0",
-        "@imapps/oxc-config": "9.0.0",
+        "@imapps/dev-scripts": "9.1.0",
+        "@imapps/oxc-config": "9.1.0",
         "@playwright/test": "1.65.0",
         "@semantic-release/changelog": "^6.0.3",
         "@semantic-release/commit-analyzer": "^13.0.0",
@@ -32,7 +32,7 @@
       "version": "2.12.1",
       "dependencies": {
         "@better-auth/mongo-adapter": "1.7.12",
-        "@imapps/api-utils": "9.0.0",
+        "@imapps/api-utils": "9.1.0",
         "@opensearch-project/opensearch": "^3.9.0",
         "@tandra/types": "workspace:*",
         "better-auth": "1.7.12",
@@ -422,11 +422,11 @@
 
     "@hookform/resolvers": ["@hookform/resolvers@5.2.2", "", { "dependencies": { "@standard-schema/utils": "^0.3.0" }, "peerDependencies": { "react-hook-form": "^7.55.0" } }, "sha512-A/IxlMLShx3KjV/HeTcTfaMxdwy690+L/ZADoeaTltLx+CVuzkeVIPuybK3jrRfw7YZnmdKsVVHAlEPIAEUNlA=="],
 
-    "@imapps/api-utils": ["@imapps/api-utils@9.0.0", "", { "dependencies": { "hono": "^4.6.14", "minio": "^8.0.0" }, "peerDependencies": { "mongodb": "^7.0.0" } }, "sha512-71yJlV4+DrFQSq8aCJ7Js0X29bWvNjOfEi2tEtksW7hAfy/dCO7pfLng8ma+JKle5YdoRTkV0AR/ADDLXU+xpA=="],
+    "@imapps/api-utils": ["@imapps/api-utils@9.1.0", "", { "dependencies": { "hono": "^4.6.14", "minio": "^8.0.0" }, "peerDependencies": { "mongodb": "^7.0.0" } }, "sha512-A12ZDitoUDGdeIVUJsT0Tt8k18hDxP+pIDWDtLg3GB1LvvR4ePXUkyARk+riK2MH3eLoMdv4ahLNx6baBVF1rA=="],
 
-    "@imapps/dev-scripts": ["@imapps/dev-scripts@9.0.0", "", { "bin": { "fallow-audit": "bin/fallow-audit.sh" } }, "sha512-VFQf8XYqdFY1dSZo65xCg3n0Woo1fsPvZ2GiQ2JfHdM83XjW4s+I8dFjIxH6QCZmuYcnWMuCHPKwx6Zvk3q/ug=="],
+    "@imapps/dev-scripts": ["@imapps/dev-scripts@9.1.0", "", { "bin": { "fallow-audit": "bin/fallow-audit.sh" } }, "sha512-D3syR8wbiJCHr7JS42Apt7ks9+xT1edI278co8i1hyiMWSg4kyY/rFgRCJcpFCww/p5gsJ4dZg9unb68Belzkw=="],
 
-    "@imapps/oxc-config": ["@imapps/oxc-config@9.0.0", "", { "peerDependencies": { "@oxlint/plugins": ">=1.90.0 <2", "oxfmt": ">=0.75.0 <1", "oxlint": ">=1.90.0 <2" } }, "sha512-L1kTuXX1hdm82+hFTO3jT6s8m2AF+nztyePzo1GIgPaf2gyHcywDmsYM80HYKPtL4StXsAZVSpipqXdjGHYj0A=="],
+    "@imapps/oxc-config": ["@imapps/oxc-config@9.1.0", "", { "peerDependencies": { "@oxlint/plugins": ">=1.90.0 <2", "oxfmt": ">=0.75.0 <1", "oxlint": ">=1.90.0 <2" } }, "sha512-2BrIQyBfze2wpo7bOpD6dZeorK5EDwt7/4GXafKhm2/Ex98W4O5Yp0j8GxXftjJx5Kzpif5nG6KbRbY8AQ1BUQ=="],
 
     "@img/colour": ["@img/colour@1.1.0", "", {}, "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ=="],
 

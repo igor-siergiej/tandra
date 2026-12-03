@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { mongodbAdapter } from '@better-auth/mongo-adapter';
 import type { MongoDbConnection } from '@imapps/api-utils';
+import { legacyErrorHandler } from '@imapps/api-utils/hono';
 import type { User } from '@tandra/types';
 import {
     createListBody,
@@ -31,7 +32,6 @@ import { MealPlanService } from '../domain/MealPlanService';
 import { RecipeService } from '../domain/RecipeService';
 import { TodoService } from '../domain/TodoService';
 import { type Auth, createAuth, createCredentialsEraser } from '../infrastructure/BetterAuth';
-import { errorHandler } from '../infrastructure/errorHandler';
 import { MongoDiscoveryPublicationRepository } from '../infrastructure/MongoDiscoveryPublicationRepository';
 import { MongoDiscoveryReportRepository } from '../infrastructure/MongoDiscoveryReportRepository';
 import { MongoFriendRepository } from '../infrastructure/MongoFriendRepository';
@@ -330,7 +330,7 @@ describe.skipIf(!mongoUp)('sharing after account deletion (HTTP)', () => {
         }
 
         app = new Hono<HonoVars>();
-        app.onError(errorHandler);
+        app.onError(legacyErrorHandler);
         app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
         app.use('/api/*', authenticate);
         app.delete('/api/account', validateJson(deleteAccountBody), deleteAccount);
