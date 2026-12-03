@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'bun:test';
 
+import { legacyErrorHandler } from '@imapps/api-utils/hono';
 import type { DiscoveryRecipe } from '@tandra/types';
 import { Hono } from 'hono';
 
 import type { DiscoveryCopyService } from '../../domain/DiscoveryCopyService';
 import { DiscoveryService } from '../../domain/DiscoveryService';
 import type { DiscoveryIndex } from '../../domain/DiscoveryService/types';
-import { errorHandler } from '../../infrastructure/errorHandler';
 import { MongoDiscoveryRecipeRepository } from '../../infrastructure/MongoDiscoveryRecipeRepository';
 import type { HonoVars } from '../handlerUtils';
 import { createDiscoveryHandlers } from './index';
@@ -29,7 +29,7 @@ const appFor = (
     );
 
     const app = new Hono<HonoVars>();
-    app.onError(errorHandler);
+    app.onError(legacyErrorHandler);
     app.get('/api/discover/recipes', handlers.searchRecipes as never);
     app.get('/api/discover/recipes/:id/similar', handlers.getSimilarRecipes as never);
     app.get('/api/discover/recipes/:id', handlers.getRecipe as never);
