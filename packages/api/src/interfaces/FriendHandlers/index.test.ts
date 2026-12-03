@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 const mockFriendService = { redeem: vi.fn() };
+
 vi.mock('../../dependencies/container', () => ({
     dependencyContainer: { resolve: vi.fn(() => mockFriendService) },
 }));
@@ -25,6 +26,7 @@ describe('redeemFriendCode', () => {
         for (let i = 0; i < 20; i += 1) {
             await expect(redeemFriendCode(ctx('guesser'))).rejects.toMatchObject({ status: 404 });
         }
+
         const blocked = await redeemFriendCode(ctx('guesser'));
         expect(blocked.status).toBe(429);
         expect(mockFriendService.redeem).toHaveBeenCalledTimes(20);

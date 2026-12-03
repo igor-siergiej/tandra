@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+
 import { Hono } from 'hono';
 
 import { directOnly } from './directOnly';
 
 const app = new Hono();
+
 app.get('/api/metrics', directOnly, (c) => c.text('ok'));
 
 describe('directOnly', () => {

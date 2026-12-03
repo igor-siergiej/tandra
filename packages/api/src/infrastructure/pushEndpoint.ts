@@ -11,12 +11,15 @@ const invalid = () => Object.assign(new Error('Invalid push subscription endpoin
 export const assertPushEndpoint = async (endpoint: string, resolveHost?: HostLookup): Promise<void> => {
     if (endpoint.length > MAX_ENDPOINT_LENGTH) throw invalid();
     let parsed: URL;
+
     try {
         parsed = new URL(endpoint);
     } catch {
         throw invalid();
     }
+
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw invalid();
+
     try {
         await assertPublicUrl(endpoint, resolveHost);
     } catch {

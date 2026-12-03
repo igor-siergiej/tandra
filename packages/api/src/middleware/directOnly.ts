@@ -11,5 +11,6 @@ export const directOnly = async (c: Context, next: Next) => {
     if (PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) {
         return c.json({ error: 'Not found' }, 404);
     }
+
     return next();
 };

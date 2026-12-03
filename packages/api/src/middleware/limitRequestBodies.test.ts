@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test';
+
 import { Hono } from 'hono';
 
 import { limitRequestBodies } from './limitRequestBodies';
 
 const app = new Hono();
+
 app.use('/api/*', limitRequestBodies);
+
 app.post('/api/logs', async (c) => c.json({ bytes: (await c.req.text()).length }));
+
 app.post('/api/recipes/:id/image/upload', async (c) => c.json({ bytes: (await c.req.arrayBuffer()).byteLength }));
 
 const post = (path: string, bytes: number) =>
