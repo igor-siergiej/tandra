@@ -12,6 +12,7 @@
     "packages/api/src/domain/RecipeService/index.ts",
     "packages/api/src/domain/TodoService/index.ts",
     "packages/api/src/domain/MealPlanService/index.ts",
+    "packages/api/src/domain/DataExportService/index.ts",
     "packages/api/src/domain/SharedMembers/index.ts",
     "packages/api/src/domain/LabelService/index.ts",
     "packages/api/src/domain/ImageService/index.ts",
@@ -44,12 +45,19 @@
     "**/coverage/**",
     "scripts/**",
     "**/scripts/**",
-    "e2e/mocks/data/umami-tracker.js"
+    "e2e/mocks/data/umami-tracker.js",
+    "packages/web/src/__mocks__/**"
   ],
   "ignoreUnresolvedImports": ["bun:test", "virtual:pwa-register/react"],
   "ignoreExports": [
-    { "file": "packages/api/src/dependencies/types.ts", "exports": ["CollectionNames"] },
-    { "file": "packages/web/src/hooks/useRegisterForm.ts", "exports": ["registerSchema"] }
+    {
+      "file": "packages/api/src/dependencies/types.ts",
+      "exports": ["CollectionNames"]
+    },
+    {
+      "file": "packages/web/src/hooks/useRegisterForm.ts",
+      "exports": ["registerSchema"]
+    }
   ],
   "ignoreDependencies": [
     "@radix-ui/react-alert-dialog",
@@ -65,7 +73,6 @@
     "react-day-picker",
     "@tailwindcss/vite",
     "shadcn",
-    "@imapps/biome-config",
     "@imapps/dev-scripts",
     "class-variance-authority",
     "clsx",

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
+
 import type { Todo } from '@tandra/types';
+
 import { MongoTodoRepository } from './index';
 
 const makeTodo = (over: Partial<Todo> = {}): Todo => ({
@@ -23,16 +25,28 @@ class FakeCollection {
     find(q: { ownerId?: string }) {
         const matched = this.docs.filter((d) => {
             if (q.ownerId !== undefined && d.ownerId !== q.ownerId) return false;
+
             return true;
         });
+
         return { toArray: async () => matched };
     }
     async insertOne(doc: Todo) {
         this.docs.push(doc);
     }
-    async findOneAndReplace(q: { id: string }, doc: Todo) {
-        const i = this.docs.findIndex((d) => d.id === q.id);
-        if (i >= 0) this.docs[i] = doc;
+    async findOneAndReplace(q: { id: string; users: Todo['users'] | { $exists: false } }, doc: Todo) {
+        const i = this.docs.findIndex(
+            (d) =>
+                d.id === q.id &&
+                (q.users && '$exists' in q.users
+                    ? d.users === undefined
+                    : JSON.stringify(d.users) === JSON.stringify(q.users))
+        );
+
+        if (i < 0) return null;
+        this.docs[i] = doc;
+
+        return doc;
     }
     async deleteOne(q: { id: string }) {
         this.docs = this.docs.filter((d) => d.id !== q.id);
@@ -95,9 +109,11 @@ describe('MongoTodoRepository', () => {
 
     it('findDueCandidates queries incomplete todos due on or before today (day string)', async () => {
         const mockFind = mock(() => ({ toArray: async () => [] }));
+
         const mockDb = {
             getCollection: () => ({ find: mockFind }),
         } as never;
+
         const testRepo = new MongoTodoRepository(mockDb);
 
         await testRepo.findDueCandidates('2026-06-25');

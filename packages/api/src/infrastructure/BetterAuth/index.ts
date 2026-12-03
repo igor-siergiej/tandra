@@ -3,6 +3,8 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { username } from 'better-auth/plugins';
 
+import type { CredentialsEraser } from '../../domain/AccountService';
+
 // Reserved TLD that never routes (RFC 2606). Password users get `<uuid>@<this>` so Better
 // Auth's `user.email` constraint is satisfied without ever accepting a real address:
 // keeping any real email out of the row is what stops an unverified password sign-up from
@@ -27,6 +29,7 @@ type NameFields = { username?: unknown; displayUsername?: unknown };
 const assertDisplayMatchesUsername = (data: NameFields, current?: string | null) => {
     if (typeof data.displayUsername !== 'string') return;
     const username = typeof data.username === 'string' ? data.username : current;
+
     if (!username || username.trim().toLowerCase() !== data.displayUsername.trim().toLowerCase()) {
         throw new APIError('BAD_REQUEST', { message: 'Display name must match the username' });
     }
@@ -34,6 +37,7 @@ const assertDisplayMatchesUsername = (data: NameFields, current?: string | null)
 
 const usernameFromBody = (body: unknown): string => {
     const candidate = (body as { username?: unknown })?.username;
+
     return typeof candidate === 'string' ? candidate.trim() : '';
 };
 
@@ -97,9 +101,12 @@ export const createAuth = ({ database, secret, baseURL, trustedOrigins, google, 
         hooks: {
             before: createAuthMiddleware(async (ctx) => {
                 rejectEmailSignIn(ctx.path);
+
                 if (ctx.path !== '/sign-up/email') return;
                 const name = usernameFromBody(ctx.body);
+
                 if (!name) throw new APIError('BAD_REQUEST', { message: 'Username is required' });
+
                 // Never store a client-supplied email: an unverified real address would squat it and block that
                 // person's later Google sign-in (account_not_linked).
                 return {
@@ -118,3 +125,16 @@ export const createAuth = ({ database, secret, baseURL, trustedOrigins, google, 
 
 // Inferred rather than better-auth's generic `Auth`, which drops the username plugin's endpoints (`signInUsername`).
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * Removes the Better Auth rows of a user: user, account and session through the internal adapter (the same calls
+ * Better Auth's own delete-user endpoint makes, which stays disabled so the typed confirmation cannot be bypassed),
+ * and any verification row that points at them. Deleting what is already gone is not an error.
+ */
+export const createCredentialsEraser = (auth: Auth): CredentialsEraser => ({
+    eraseCredentials: async (userId) => {
+        const { adapter, internalAdapter } = await auth.$context;
+        await adapter.deleteMany({ model: 'verification', where: [{ field: 'value', value: userId }] });
+        await internalAdapter.deleteUser(userId);
+    },
+});

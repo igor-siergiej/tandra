@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Readable } from 'node:stream';
+
 import type { DiscoveryRecipe, Recipe, User } from '@tandra/types';
 
 import type { DiscoveryPublication } from '../DiscoveryPublicationRepository';
@@ -37,10 +38,17 @@ const personal = (overrides: Partial<Recipe> = {}): Recipe => ({
 
 const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] = []) => {
     const recipes = new Map(initial.map((recipe) => [recipe.id, recipe]));
+
     const recipeRepo = {
         getById: async (id: string) => recipes.get(id) ?? null,
+        getAll: async () => [...recipes.values()],
+        findByImageKeys: async (keys: string[]) =>
+            [...recipes.values()].filter(
+                (recipe) => keys.includes(recipe.aiImageKey ?? '') || keys.includes(recipe.coverImageKey ?? '')
+            ),
         update: async (id: string, recipe: Recipe) => {
             recipes.set(id, recipe);
+
             return recipe;
         },
         deleteById: async (id: string) => {
@@ -49,6 +57,7 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
     };
 
     const library = new Map(seedLibrary.map((recipe) => [recipe.id, recipe]));
+
     const libraryRepo: DiscoveryRecipeRepository = {
         ensureIndexes: async () => {},
         getById: async (id) => library.get(id) ?? null,
@@ -65,8 +74,10 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
         listRevisions: async () => [],
         batches: async function* () {},
     };
+
     const indexed = new Map<string, DiscoveryRecipe>();
     const failIndex = { once: false };
+
     const index: DiscoveryIndex = {
         ensureIndex: async () => {},
         index: async (recipe) => {
@@ -74,6 +85,7 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
                 failIndex.once = false;
                 throw Object.assign(new Error('Recipe discovery is temporarily unavailable'), { status: 503 });
             }
+
             indexed.set(recipe.id, recipe);
         },
         remove: async (id) => {
@@ -85,9 +97,11 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
         similar: async () => [],
         rebuild: async () => 0,
     };
+
     const discovery = new DiscoveryService(libraryRepo, index);
 
     const publicationRows = new Map<string, DiscoveryPublication>();
+
     const publications = {
         ensureIndexes: async () => {},
         getByRecipeId: async (id: string) => publicationRows.get(id) ?? null,
@@ -100,18 +114,25 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
         deleteByLibraryId: async (id: string) => {
             for (const [key, row] of publicationRows) if (row.libraryId === id) publicationRows.delete(key);
         },
+        listAllByOwner: async (ownerId: string) =>
+            [...publicationRows.values()].filter((row) => row.ownerId === ownerId),
     };
 
     const objects = new Map<string, { buffer: Buffer; contentType: string }>();
+
     const images = {
         getHeadObject: async (name: string) => {
             const object = objects.get(name);
+
             if (!object) throw new Error('not found');
+
             return { metaData: { 'content-type': object.contentType } };
         },
         getObjectStream: async (name: string) => {
             const object = objects.get(name);
+
             if (!object) throw new Error('not found');
+
             return Readable.from([object.buffer]);
         },
         putObject: async (name: string, buffer: Buffer, options?: { contentType: string }) => {
@@ -119,10 +140,18 @@ const setup = (initial: Recipe[] = [personal()], seedLibrary: DiscoveryRecipe[] 
         },
     };
 
+    const objectEraser = {
+        listKeys: async (prefix: string) => [...objects.keys()].filter((key) => key.startsWith(prefix)),
+        removeKeys: async (keys: string[]) => {
+            keys.forEach((key) => objects.delete(key));
+        },
+    };
+
     let n = 0;
     const ids = { generate: () => `id-${++n}` };
-    const recipeService = new RecipeService(recipeRepo as never, ids);
-    const publish = new DiscoveryPublishService(discovery, publications, recipeService, images, ids);
+    const recipeService = new RecipeService(recipeRepo as never, ids, objectEraser);
+    const publish = new DiscoveryPublishService(discovery, publications, recipeService, images, ids, objectEraser);
+
     return { publish, recipes, recipeService, library, indexed, publicationRows, objects, failIndex, discovery };
 };
 
@@ -186,9 +215,11 @@ describe('DiscoveryPublishService.publish', () => {
         const ref = await publish.publish(RECIPE_ID, owner, agree);
 
         const everything = JSON.stringify([library.get(ref.libraryId), indexed.get(ref.libraryId)]);
+
         for (const secret of ['ownerId', '"users"', RECIPE_ID, owner.id, friend.id, owner.username, friend.username]) {
             expect(everything).not.toContain(secret);
         }
+
         expect(library.get(ref.libraryId)?.publishedBy).toBeUndefined();
         expect(library.get(ref.libraryId)?.attribution).toBe('"Grandma Soup" by a Tandra user, CC BY-SA 4.0');
         // New ingredient ids too: nothing links the copy back to the private ingredients.
@@ -282,6 +313,7 @@ describe('DiscoveryPublishService.publish', () => {
                 [personal()],
                 [existing({ ingredients: [{ id: 'x1', name: 'onion' }] })]
             );
+
             await expect(differentIngredients.publish(RECIPE_ID, owner, agree)).resolves.toBeDefined();
 
             const { publish: differentTitle } = setup([personal()], [existing({ title: 'Winter Soup' })]);
@@ -345,6 +377,7 @@ describe('DiscoveryPublishService.publish', () => {
                 buffer: Buffer.from('cover-bytes'),
                 contentType: 'image/png',
             });
+
             return world;
         };
 
@@ -375,6 +408,29 @@ describe('DiscoveryPublishService.publish', () => {
 
             expect(objects.get(key)?.buffer.toString()).toBe('cover-bytes');
             expect(library.get(ref.libraryId)?.coverImageKey).toBe(key);
+        });
+
+        it('sweeps old covers from repeated publishes without touching the private uploads', async () => {
+            const { publish, library, objects, recipeService } = withCover();
+            const ref = await publish.publish(RECIPE_ID, owner, agree);
+            const firstKey = library.get(ref.libraryId)?.coverImageKey as string;
+            const replacement = 'recipe-upload/u-owner/personal-recipe-123/2.webp';
+            objects.set(replacement, { buffer: Buffer.from('new-cover'), contentType: 'image/webp' });
+            await recipeService.setCoverImageKey(RECIPE_ID, replacement, owner.id);
+
+            await publish.publish(RECIPE_ID, owner, agree);
+            const secondKey = library.get(ref.libraryId)?.coverImageKey as string;
+            expect(secondKey).not.toBe(firstKey);
+            expect(objects.has(firstKey)).toBe(true);
+            expect(objects.has(secondKey)).toBe(true);
+
+            await publish.unpublish(ref.libraryId, owner);
+
+            expect([...objects.keys()].filter((key) => key.startsWith(`discovery-image/${ref.libraryId}/`))).toEqual(
+                []
+            );
+            expect(objects.has('recipe-upload/u-owner/personal-recipe-123/1.png')).toBe(true);
+            expect(objects.has(replacement)).toBe(true);
         });
 
         it('publishes without a cover, rather than failing, when the private cover cannot be read', async () => {
@@ -434,6 +490,7 @@ describe('DiscoveryPublishService.unpublish', () => {
         let fail = true;
         discovery.remove = async (id: string) => {
             await realRemove(id);
+
             if (fail) {
                 fail = false;
                 throw Object.assign(new Error('index down'), { status: 503 });
@@ -455,6 +512,7 @@ describe('DiscoveryPublishService.listMine', () => {
             personal(),
             personal({ id: 'r2', title: 'Other Soup', ownerId: other.id, users: [other] }),
         ]);
+
         const mine = await publish.publish(RECIPE_ID, owner, agree);
         await publish.publish('r2', other, agree);
 

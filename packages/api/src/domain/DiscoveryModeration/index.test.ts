@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import type { DiscoveryRecipe, User } from '@tandra/types';
 
 import type { DiscoveryPublication } from '../DiscoveryPublicationRepository';
@@ -29,16 +30,21 @@ const setup = (admins: string[] = [admin.id]) => {
         ['user-2', recipe('user-2', 'user', 'Public Stew')],
         ['wikibooks-1', recipe('wikibooks-1', 'wikibooks', 'Wiki Cake')],
     ]);
+
     const indexed = new Set(library.keys());
     const getRecipesCalls: string[][] = [];
+
     const discovery = {
         getRecipes: async (ids: string[]) => {
             getRecipesCalls.push(ids);
+
             return ids.flatMap((id) => library.get(id) ?? []);
         },
         getRecipe: async (id: string) => {
             const found = library.get(id);
+
             if (!found) throw Object.assign(new Error('Library recipe not found'), { status: 404 });
+
             return found;
         },
         remove: async (id: string) => {
@@ -46,13 +52,16 @@ const setup = (admins: string[] = [admin.id]) => {
             indexed.delete(id);
         },
     };
+
     const reportRows: DiscoveryReport[] = [];
+
     const reports = {
         ensureIndexes: async () => {},
         upsert: async (report: DiscoveryReport) => {
             const at = reportRows.findIndex(
                 (r) => r.recipeId === report.recipeId && r.reporterId === report.reporterId
             );
+
             if (at === -1) reportRows.push(report);
             else reportRows[at] = report;
         },
@@ -61,10 +70,13 @@ const setup = (admins: string[] = [admin.id]) => {
             for (let i = reportRows.length - 1; i >= 0; i -= 1)
                 if (reportRows[i]?.recipeId === id) reportRows.splice(i, 1);
         },
+        deleteByReporterId: async () => {},
     };
+
     const rows = new Map<string, DiscoveryPublication>([
         ['r1', { recipeId: 'r1', libraryId: 'user-1', ownerId: alice.id, publishedAt: new Date(0) }],
     ]);
+
     const publications = {
         ensureIndexes: async () => {},
         getByRecipeId: async () => null,
@@ -74,15 +86,20 @@ const setup = (admins: string[] = [admin.id]) => {
         deleteByLibraryId: async (id: string) => {
             for (const [key, row] of rows) if (row.libraryId === id) rows.delete(key);
         },
+        listAllByOwner: async (): Promise<DiscoveryPublication[]> => [],
     };
+
     let n = 0;
+
     const service = new DiscoveryModerationService(
         discovery,
         reports,
         publications,
         { generate: () => `rep-${++n}` },
-        new Set(admins)
+        new Set(admins),
+        { listKeys: async () => [], removeKeys: async () => {} }
     );
+
     return { service, library, indexed, reportRows, rows, getRecipesCalls };
 };
 

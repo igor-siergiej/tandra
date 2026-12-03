@@ -64,8 +64,8 @@ export class FalImageGenerator implements ImageGenerator {
         });
 
         if (!response.ok) {
-            const error = await response.text();
-            throw Object.assign(new Error(`fal.ai API error: ${error}`), { status: 502 });
+            // The response body can echo the prompt, which carries the item name, so it stays out of the message.
+            throw Object.assign(new Error(`fal.ai API error: HTTP ${response.status}`), { status: 502 });
         }
 
         const data = (await response.json()) as unknown;
@@ -75,19 +75,22 @@ export class FalImageGenerator implements ImageGenerator {
 
         if (image && typeof image === 'object' && typeof image.url === 'string') {
             const { url } = image;
+
             if (url.startsWith('data:')) {
                 // Data URI: strip the "data:<mime>;base64," prefix and decode.
                 const b64 = url.slice(url.indexOf(',') + 1);
                 originalBuffer = Buffer.from(b64, 'base64');
             } else {
                 const imageResponse = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+
                 if (!imageResponse.ok) {
                     throw Object.assign(new Error('Failed to download image from fal.ai'), { status: 502 });
                 }
+
                 originalBuffer = Buffer.from(await imageResponse.arrayBuffer());
             }
         } else {
-            throw Object.assign(new Error(`Invalid image generation response: ${JSON.stringify(data)}`), {
+            throw Object.assign(new Error('Invalid image generation response: no image in the response'), {
                 status: 502,
             });
         }

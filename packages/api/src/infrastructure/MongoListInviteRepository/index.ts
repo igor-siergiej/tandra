@@ -1,5 +1,6 @@
 import type { MongoDbConnection } from '@imapps/api-utils';
 import type { ListInvite } from '@tandra/types';
+
 import { CollectionNames, type Collections } from '../../dependencies/types';
 import type { ListInviteRepository } from '../../domain/ListInviteRepository';
 
@@ -38,6 +39,7 @@ export class MongoListInviteRepository implements ListInviteRepository {
             { $set: { claimedBy: userId, claimedAt: at } },
             { returnDocument: 'after' }
         );
+
         return (result ?? null) as ListInvite | null;
     }
 
@@ -60,5 +62,11 @@ export class MongoListInviteRepository implements ListInviteRepository {
             )
             .sort({ createdAt: -1 })
             .toArray() as Promise<ListInvite[]>;
+    }
+
+    // fallow-ignore-next-line unused-class-member
+    async eraseUser(userId: string): Promise<void> {
+        await this.collection().deleteMany({ ownerId: userId });
+        await this.collection().updateMany({ claimedBy: userId }, { $unset: { claimedBy: '' } });
     }
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
+import { z } from 'zod';
+
 import { parsedRecipeSchema } from './schema';
 
 const parse = (input: unknown) => parsedRecipeSchema.parse(input);
@@ -36,6 +38,7 @@ describe('parsedRecipeSchema', () => {
             ingredients: [{ name: 'onion', quantity: 'one', unit: 'pcs' }],
             instructions: ['Do.'],
         });
+
         expect(result.ingredients).toEqual([{ name: 'onion' }]);
     });
 
@@ -62,6 +65,7 @@ describe('parsedRecipeSchema', () => {
             ingredients: [{ name: 'eggs', quantity: 3, unit: '   ' }],
             instructions: ['Do.'],
         });
+
         expect(result.ingredients).toEqual([{ name: 'eggs', quantity: 3, unit: 'pcs' }]);
     });
 
@@ -71,6 +75,7 @@ describe('parsedRecipeSchema', () => {
             ingredients: [{ name: 'salt', quantity: 0, unit: 'g' }],
             instructions: ['Do.'],
         });
+
         expect(result.ingredients).toEqual([{ name: 'salt', quantity: 0, unit: 'g' }]);
     });
 
@@ -80,6 +85,7 @@ describe('parsedRecipeSchema', () => {
             ingredients: [{ name: 'salt' }],
             instructions: ['Do.', 5, 'Then.'],
         });
+
         expect(result.instructions).toEqual(['Do.', 'Then.']);
     });
 
@@ -97,5 +103,10 @@ describe('parsedRecipeSchema', () => {
     it('rejects an ingredient with no usable name', () => {
         expect(() => parse({ title: 'X', ingredients: [{ quantity: 1 }], instructions: [] })).toThrow();
         expect(() => parse({ title: 'X', ingredients: [{ name: '   ' }], instructions: [] })).toThrow();
+    });
+
+    it('tells the model the title is a string', () => {
+        const sent = z.toJSONSchema(parsedRecipeSchema, { io: 'input', unrepresentable: 'any' });
+        expect(sent.properties?.title).toMatchObject({ type: 'string' });
     });
 });

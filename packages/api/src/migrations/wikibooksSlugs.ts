@@ -1,6 +1,7 @@
 import type { Logger } from '@imapps/api-utils';
 
 import type { DiscoveryRecipeRepository } from '../domain/DiscoveryRecipeRepository';
+import { logErrorFields } from '../domain/logError';
 
 /**
  * Gives every Wikibooks recipe stored before ingest set slugs its id as slug, so the public discover API can list and
@@ -13,13 +14,15 @@ export const backfillWikibooksSlugs = async (
 ): Promise<void> => {
     try {
         const { assigned, blocked } = await repository.assignWikibooksSlugs();
+
         if (assigned > 0) logger.info('Gave Wikibooks recipes their public slug', { assigned });
+
         if (blocked.length > 0) {
             logger.warn('Wikibooks recipes left without a slug: another recipe already uses it', { blocked });
         }
     } catch (error) {
         logger.warn('Wikibooks slug backfill failed; those recipes stay off the public API until the next start', {
-            error: String(error),
+            ...logErrorFields(error),
         });
     }
 };

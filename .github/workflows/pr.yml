@@ -16,15 +16,19 @@ jobs:
       contents: read
       packages: read
     steps:
-      # The utils submodule holds a second biome.json and its own package tree. Checking it out here
+      # The utils submodule holds its own lint config and package tree. Checking it out here
       # keeps CI's lint and dead-code results identical to a developer's, who has it cloned locally.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - run: bun install
+      # vp (Vite+) needs Node >= 22.18; the runner's default Node is older
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
       - run: bun run lint
@@ -54,11 +58,15 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - run: bun install
+      # vp (Vite+) needs Node >= 22.18; the runner's default Node is older
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
       # `bun run tsc --noEmit` type-checks nothing: the root tsconfig holds only project
@@ -68,10 +76,31 @@ jobs:
       - run: bun run --filter @tandra/api test --coverage --coverage-reporter=text --coverage-reporter=lcov
         env:
           OPENSEARCH_TEST_URL: http://localhost:9200
-      - run: bun run --filter @tandra/web test
-      - run: bun run test:scripts
       - name: Check coverage threshold (90% lines and functions)
         run: bun scripts/check-coverage.js packages/api/coverage/lcov.info 90
+
+  # Web unit tests (Vitest, happy-dom) and the script tests need no services, so they run
+  # here in parallel with `test` instead of waiting ~45s for its OpenSearch container.
+  test-web:
+    runs-on: ubuntu-latest
+    needs: lint
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      # vp (Vite+) needs Node >= 22.18; the runner's default Node is older
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
+      - run: bun run --filter @tandra/web test
+      - run: bun run test:scripts
 
   # The suite is split across runners, and each runner runs several Playwright
   # workers. Every worker gets its own api/web servers, Mongo database and
@@ -81,6 +110,14 @@ jobs:
     name: e2e (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: lint
+    # Chromium and its system libraries come with the image, so no shard runs `playwright
+    # install` or `install-deps`. The tag MUST equal the @playwright/test version in
+    # package.json (see e2e/README.md); scripts/ci-e2e-container.test.js checks it. The
+    # host's docker socket is mounted so the steps below can start Mongo and OpenSearch
+    # next to the job container.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      options: -v /var/run/docker.sock:/var/run/docker.sock
     strategy:
       fail-fast: false
       matrix:
@@ -90,43 +127,43 @@ jobs:
       packages: read
     steps:
       # Not `services:`: those block the job until both are pulled and healthy
-      # (~55s). Started in the background here, they come up while bun, the
-      # browser and the web bundle install; "Wait for" below gates the tests.
+      # (~55s). Started in the background here, they come up while bun and the
+      # web bundle install; "Wait for" below gates the tests. The image has no
+      # docker CLI, so fetch the static client (curl/unzip are installed only if
+      # the image lacks them; setup-bun below needs unzip). The containers join the
+      # job's network and are reached by name: `localhost` is the job container.
       # The Discover specs search a small fixed library that global-setup seeds
       # into this OpenSearch.
       - name: Start Mongo and OpenSearch in the background
         run: |
-          nohup docker run -d --name mongodb -p 27017:27017 \
+          if ! command -v curl >/dev/null || ! command -v unzip >/dev/null; then
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip ca-certificates
+          fi
+          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz \
+            | tar -xz --strip-components=1 -C /usr/local/bin docker/docker
+          nohup docker run -d --name mongodb --network ${{ job.container.network }} \
             -e MONGO_INITDB_ROOT_USERNAME=devuser -e MONGO_INITDB_ROOT_PASSWORD=devpassword \
             mongo:7 > /tmp/mongodb.log 2>&1 &
-          nohup docker run -d --name opensearch -p 9200:9200 \
+          nohup docker run -d --name opensearch --network ${{ job.container.network }} \
             -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true \
             -e DISABLE_INSTALL_DEMO_CONFIG=true -e OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" \
             opensearchproject/opensearch:2.19.1 > /tmp/opensearch.log 2>&1 &
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - run: bun install
+      # vp (Vite+) needs Node >= 22.18; the runner's default Node is older
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
-      - id: playwright
-        run: echo "version=$(bun -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      # Saved on main by cd.yml's warm-playwright-cache; keep the key in sync.
-      - id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: bunx playwright install --with-deps chromium
-      - if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: bunx playwright install-deps chromium
       - name: Wait for Mongo and OpenSearch
         timeout-minutes: 3
         run: |
           until docker exec mongodb mongosh --quiet --eval 'db.runCommand({ ping: 1 })' >/dev/null 2>&1; do sleep 2; done
-          until curl -sf http://localhost:9200/_cluster/health >/dev/null; do sleep 2; done
+          until curl -sf http://opensearch:9200/_cluster/health >/dev/null; do sleep 2; done
       - name: Container logs
         if: failure()
         run: |
@@ -135,19 +172,23 @@ jobs:
           docker logs opensearch || true
       - run: bun run test:e2e --shard=${{ matrix.shard }}/4 --reporter=blob
         env:
-          CONNECTION_URI: mongodb://devuser:devpassword@localhost:27017/tandra_e2e?authSource=admin
-          E2E_OPENSEARCH_URL: http://localhost:9200
+          CONNECTION_URI: mongodb://devuser:devpassword@mongodb:27017/tandra_e2e?authSource=admin
+          E2E_OPENSEARCH_URL: http://opensearch:9200
           E2E_WORKERS: 3
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: blob-report-${{ matrix.shard }}
           path: blob-report/
           retention-days: 1
           if-no-files-found: ignore
+      # The job's network can't be removed while these are attached to it.
+      - name: Remove Mongo and OpenSearch
+        if: always()
+        run: docker rm -f mongodb opensearch || true
 
   # Single check named `e2e` that passes only if every shard passed, so the
-  # check name stays stable for .kanban-cli.json's checkNamesRequired.
+  # check name stays stable for jott-config.json's checkNamesRequired.
   e2e:
     runs-on: ubuntu-latest
     needs: e2e-shard
@@ -177,15 +218,15 @@ jobs:
       packages: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - run: bun install
+      - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
       - id: download
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           pattern: blob-report-*
@@ -194,20 +235,20 @@ jobs:
       - id: merge
         if: steps.download.outcome == 'success'
         run: bunx playwright merge-reports --reporter html ./all-blob-reports
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.merge.outcome == 'success'
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
-      - uses: peaceiris/actions-gh-pages@v4
+      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
         if: steps.merge.outcome == 'success'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./playwright-report
           destination_dir: pr-${{ github.event.pull_request.number }}
           keep_files: true
-      - uses: marocchino/sticky-pull-request-comment@v2
+      - uses: marocchino/sticky-pull-request-comment@773744901bac0e8cbb5a0dc842800d45e9b2b405 # v2
         if: steps.merge.outcome == 'success'
         with:
           header: playwright-report
@@ -230,21 +271,69 @@ jobs:
       packages: read
     steps:
       # Submodules checked out so the analyzer sees the same tree a developer has.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           submodules: recursive
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: bunx-fallow-2.100.0
-      - run: bun install
+      - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GH_TOKEN }}
       - run: bunx fallow@2.100.0 dead-code
+
+  # Build-only check that both production images still build, so a broken
+  # Dockerfile (a COPY missing for a patchedDependencies file, say) fails the PR
+  # instead of CD's build-publish after the release is cut. Same NODE_AUTH_TOKEN
+  # build arg as CD; nothing is pushed or run (the web image's nginx needs an
+  # `api` upstream). Not gated on lint, so it runs alongside everything else.
+  # Dependabot PRs can't read Actions secrets, so they skip, like semgrep.
+  # The gha cache is branch-scoped (PRs also read main's), one scope per image.
+  docker-build-api:
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile.api
+          push: false
+          build-args: |
+            NODE_AUTH_TOKEN=${{ secrets.GH_TOKEN }}
+          cache-from: type=gha,scope=docker-api
+          cache-to: type=gha,scope=docker-api,mode=max
+
+  docker-build-web:
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile.web
+          push: false
+          build-args: |
+            NODE_AUTH_TOKEN=${{ secrets.GH_TOKEN }}
+            APP_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=docker-web
+          cache-to: type=gha,scope=docker-web,mode=max
 
   semgrep:
     if: github.actor != 'dependabot[bot]'
@@ -254,15 +343,15 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: returntocorp/semgrep-action@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: returntocorp/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
         with:
           generateSarif: true
           config: >-
             p/security-audit
             p/typescript
             p/owasp-top-ten
-      - uses: github/codeql-action/upload-sarif@v4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: always() && hashFiles('semgrep.sarif') != ''
         with:
           sarif_file: semgrep.sarif

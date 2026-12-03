@@ -1,6 +1,7 @@
 import type { Logger } from '@imapps/api-utils';
 import type { DiscoveryReportSummary, User } from '@tandra/types';
 
+import type { ObjectEraser } from '../AccountService';
 import type { DiscoveryPublicationRepository } from '../DiscoveryPublicationRepository';
 import type { DiscoveryReportRepository } from '../DiscoveryReportRepository';
 import type { DiscoveryService } from '../DiscoveryService';
@@ -21,6 +22,7 @@ export class DiscoveryModerationService {
         private readonly publications: DiscoveryPublicationRepository,
         private readonly idGenerator: IdGenerator,
         private readonly adminUserIds: ReadonlySet<string>,
+        private readonly objectEraser: ObjectEraser,
         private readonly logger?: Logger
     ) {}
 
@@ -47,10 +49,13 @@ export class DiscoveryModerationService {
     async listReports(admin: User): Promise<DiscoveryReportSummary[]> {
         this.assertAdmin(admin);
         const byRecipe = new Map<string, { reasons: string[]; count: number; last: Date }>();
+
         for (const report of await this.reports.listAll()) {
             const entry = byRecipe.get(report.recipeId) ?? { reasons: [], count: 0, last: report.createdAt };
             entry.count += 1;
+
             if (report.reason) entry.reasons.push(report.reason);
+
             if (report.createdAt > entry.last) entry.last = report.createdAt;
             byRecipe.set(report.recipeId, entry);
         }
@@ -59,8 +64,10 @@ export class DiscoveryModerationService {
         const recipes = new Map((await this.discovery.getRecipes([...byRecipe.keys()])).map((r) => [r.id, r]));
 
         const summaries: DiscoveryReportSummary[] = [];
+
         for (const [recipeId, entry] of byRecipe) {
             const recipe = recipes.get(recipeId);
+
             if (!recipe) continue;
             summaries.push({
                 recipeId,
@@ -71,6 +78,7 @@ export class DiscoveryModerationService {
                 lastReportedAt: entry.last,
             });
         }
+
         return summaries.sort((a, b) => b.lastReportedAt.getTime() - a.lastReportedAt.getTime());
     }
 
@@ -80,13 +88,21 @@ export class DiscoveryModerationService {
      */
     async delist(libraryId: string, admin: User): Promise<void> {
         this.assertAdmin(admin);
-        const recipe = await this.discovery.getRecipe(libraryId);
-        if (recipe.source !== 'user') {
+        const recipe = (await this.discovery.getRecipes([libraryId]))[0];
+        const publication = await this.publications.getByLibraryId(libraryId);
+
+        // Mongo may already be gone after an index failure; the ownership row authorizes the retry.
+        if (!recipe && !publication) throw fail('Library recipe not found', 404);
+
+        if (recipe && recipe.source !== 'user') {
             throw fail('Only user-published recipes can be delisted; Wikibooks recipes are managed by the ingest', 400);
         }
+
+        // Cleanup first so a bucket failure keeps both the recipe and its ownership available for retry.
+        await this.objectEraser.removeKeys(await this.objectEraser.listKeys(`discovery-image/${libraryId}/`));
         await this.discovery.remove(libraryId);
-        await this.publications.deleteByLibraryId(libraryId);
         await this.reports.deleteByRecipeId(libraryId);
+        await this.publications.deleteByLibraryId(libraryId);
         this.logger?.warn('Library recipe delisted by an admin', { libraryId, adminId: admin.id });
     }
 

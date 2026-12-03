@@ -11,8 +11,10 @@ import type {
     Todo,
 } from '@tandra/types';
 
+import type { AccountService, ObjectEraser } from '../domain/AccountService';
 import type { AuthorizationService } from '../domain/AuthorizationService';
 import type { DailyReminderScheduler } from '../domain/DailyReminderScheduler';
+import type { DataExportService } from '../domain/DataExportService';
 import type { DiscoveryCopyService } from '../domain/DiscoveryCopyService';
 import type { DiscoveryModerationService } from '../domain/DiscoveryModeration';
 import type { DiscoveryPublication, DiscoveryPublicationRepository } from '../domain/DiscoveryPublicationRepository';
@@ -113,6 +115,7 @@ export enum DependencyToken {
     NotificationService = 'NotificationService',
     TodoReminderService = 'TodoReminderService',
     DailyReminderScheduler = 'DailyReminderScheduler',
+    DataExportService = 'DataExportService',
     FriendRepository = 'FriendRepository',
     FriendService = 'FriendService',
     ListRealtimeHub = 'ListRealtimeHub',
@@ -130,6 +133,8 @@ export enum DependencyToken {
     WikibooksIngestService = 'WikibooksIngestService',
     ListInviteRepository = 'ListInviteRepository',
     ListInviteService = 'ListInviteService',
+    ObjectEraser = 'ObjectEraser',
+    AccountService = 'AccountService',
 }
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
@@ -172,6 +177,7 @@ export type Dependencies = {
     [DependencyToken.NotificationService]: NotificationService;
     [DependencyToken.TodoReminderService]: TodoReminderService;
     [DependencyToken.DailyReminderScheduler]: DailyReminderScheduler;
+    [DependencyToken.DataExportService]: DataExportService;
     [DependencyToken.FriendRepository]: FriendRepository;
     [DependencyToken.FriendService]: FriendService;
     [DependencyToken.ListRealtimeHub]: ListRealtimeHub;
@@ -189,6 +195,8 @@ export type Dependencies = {
     [DependencyToken.WikibooksIngestService]: WikibooksIngestService;
     [DependencyToken.ListInviteRepository]: ListInviteRepository;
     [DependencyToken.ListInviteService]: ListInviteService;
+    [DependencyToken.ObjectEraser]: ObjectEraser;
+    [DependencyToken.AccountService]: AccountService;
 };
 
 export enum CollectionNames {

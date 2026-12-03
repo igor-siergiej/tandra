@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'bun:test';
+
 import type { MealPlanEntry, Recipe, User } from '@tandra/types';
 
 import { MealPlanService } from './index';
@@ -19,16 +20,20 @@ class MemoryRepo {
     }
     async insert(entry: MealPlanEntry) {
         this.store.set(entry.id, entry);
+
         return entry;
     }
     async update(id: string, entry: MealPlanEntry) {
         this.store.set(id, entry);
+
         return entry;
     }
     async deleteById(id: string) {
         this.store.delete(id);
     }
     async removeMemberFromAll() {}
+    async deleteOwnedBy() {}
+    async removeMemberEverywhere() {}
 }
 
 const recipe = (users: User[]): Recipe =>
@@ -67,6 +72,18 @@ describe('MealPlanService', () => {
             users: [friend],
         });
         expect(repo.store.size).toBe(1);
+    });
+
+    it('lists every day the user owns or is shared on, however far apart, and nobody else’s', async () => {
+        await service.create('u1', { ...input, date: '2019-01-01', userIds: [] });
+        await service.create('u1', { ...input, date: '2090-12-31' });
+        repo.store.set('other', { ...input, id: 'other', ownerId: 'u9', dateAdded: new Date() });
+
+        const mine = await service.listAllForUser('u1');
+        const theirs = await service.listAllForUser('u2');
+
+        expect(mine.map((e) => e.date).sort()).toEqual(['2019-01-01', '2090-12-31']);
+        expect(theirs.map((e) => e.date)).toEqual(['2090-12-31']);
     });
 
     it('shares only with the chosen friends and rejects non-friends', async () => {

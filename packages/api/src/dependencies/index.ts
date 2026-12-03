@@ -5,8 +5,10 @@ import { MongoClient } from 'mongodb';
 
 import { config } from '../config';
 import { allowedOrigins } from '../config/cors';
+import { AccountService } from '../domain/AccountService';
 import { AuthorizationService } from '../domain/AuthorizationService';
 import { DailyReminderScheduler } from '../domain/DailyReminderScheduler';
+import { DataExportService } from '../domain/DataExportService';
 import { DiscoveryCopyService } from '../domain/DiscoveryCopyService';
 import { DiscoveryModerationService } from '../domain/DiscoveryModeration';
 import { DiscoveryPublishService } from '../domain/DiscoveryPublish';
@@ -29,7 +31,8 @@ import { TodoService } from '../domain/TodoService';
 import { WikibooksIngestService } from '../domain/WikibooksIngest';
 import { WikibooksCoverService } from '../domain/WikibooksIngest/cover';
 import { WsTicketStore } from '../domain/WsTicketStore';
-import { createAuth } from '../infrastructure/BetterAuth';
+import { createAuth, createCredentialsEraser } from '../infrastructure/BetterAuth';
+import { BucketEraser } from '../infrastructure/BucketEraser';
 import { BucketStore } from '../infrastructure/BucketStore';
 import { CachedIngredientSubstituter } from '../infrastructure/CachedIngredientSubstituter';
 import { FalImageGenerator } from '../infrastructure/FalImageGenerator';
@@ -72,6 +75,7 @@ const register = <K extends keyof Dependencies & string>(token: K, make: () => D
     function Factory() {
         return make();
     }
+
     dependencyContainer.registerSingleton(
         token,
         Factory as unknown as Parameters<typeof dependencyContainer.registerSingleton<K>>[1]
@@ -81,11 +85,13 @@ const register = <K extends keyof Dependencies & string>(token: K, make: () => D
 const googleConfig = (): { clientId: string; clientSecret: string } | undefined => {
     const clientId = config.get('googleClientId');
     const clientSecret = config.get('googleClientSecret');
+
     return clientId && clientSecret ? { clientId, clientSecret } : undefined;
 };
 
 const buildBetterAuth = () => {
     const db = new MongoClient(config.get('connectionUri')).db(config.get('databaseName'));
+
     return createAuth({
         database: mongodbAdapter(db, { transaction: false }),
         secret: config.get('betterAuthSecret'),
@@ -190,6 +196,7 @@ export const registerDepdendencies = () => {
             new RecipeService(
                 dependencyContainer.resolve(DependencyToken.RecipeRepository),
                 dependencyContainer.resolve(DependencyToken.IdGenerator),
+                dependencyContainer.resolve(DependencyToken.ObjectEraser),
                 dependencyContainer.resolve(DependencyToken.Logger),
                 dependencyContainer.resolve(DependencyToken.AuthorizationService),
                 dependencyContainer.resolve(DependencyToken.RecipeImageService),
@@ -273,6 +280,23 @@ export const registerDepdendencies = () => {
             )
     );
 
+    // Settings → Account → Export my data: reads through the same services the app's own endpoints use.
+    register(
+        DependencyToken.DataExportService,
+        () =>
+            new DataExportService(
+                {
+                    lists: dependencyContainer.resolve(DependencyToken.ListService),
+                    recipes: dependencyContainer.resolve(DependencyToken.RecipeService),
+                    mealPlans: dependencyContainer.resolve(DependencyToken.MealPlanService),
+                    todos: dependencyContainer.resolve(DependencyToken.TodoService),
+                    labels: dependencyContainer.resolve(DependencyToken.LabelService),
+                    friends: dependencyContainer.resolve(DependencyToken.FriendService),
+                },
+                dependencyContainer.resolve(DependencyToken.AuthorizationService)
+            )
+    );
+
     // Label services
     register(
         DependencyToken.LabelRepository,
@@ -343,9 +367,9 @@ export const registerDepdendencies = () => {
     register(DependencyToken.ImageFetcher, () => new HttpImageFetcher());
 
     register(DependencyToken.FalLlmClient, () => {
-        // Reuses FAL_KEY unless a dedicated import key is set.
+        // Uses GEMINI_API_KEY unless a dedicated import key is set.
         return new FalLlmClient(
-            config.get('recipeImportLlmApiKey') || config.get('falKey') || '',
+            config.get('recipeImportLlmApiKey') || config.get('geminiApiKey') || '',
             dependencyContainer.resolve(DependencyToken.Logger),
             { model: config.get('recipeImportLlmModel') || undefined }
         );
@@ -379,10 +403,12 @@ export const registerDepdendencies = () => {
         const llmExtractor = config.get('recipeImportLlmEnabled')
             ? dependencyContainer.resolve(DependencyToken.RecipeTextExtractor)
             : undefined;
+
         // LLM-first is opt-in: injecting the parser makes it win over the three tiers.
         const llmParser = config.get('recipeImportLlmFirst')
             ? dependencyContainer.resolve(DependencyToken.RecipeParser)
             : undefined;
+
         return new RecipeImportService(
             dependencyContainer.resolve(DependencyToken.PageFetcher),
             dependencyContainer.resolve(DependencyToken.IdGenerator),
@@ -422,6 +448,7 @@ export const registerDepdendencies = () => {
         const url = config.get('opensearchUrl');
         // Fail fast rather than queue requests behind a dead engine: discovery is optional, the rest of the API is not.
         const client = url ? new Client({ node: url, requestTimeout: 5000, maxRetries: 1 }) : null;
+
         return new OpenSearchDiscoveryIndex(
             client as unknown as OpenSearchApi | null,
             dependencyContainer.resolve(DependencyToken.Logger),
@@ -470,6 +497,7 @@ export const registerDepdendencies = () => {
                 dependencyContainer.resolve(DependencyToken.RecipeService),
                 dependencyContainer.resolve(DependencyToken.ImageStore),
                 dependencyContainer.resolve(DependencyToken.IdGenerator),
+                dependencyContainer.resolve(DependencyToken.ObjectEraser),
                 dependencyContainer.resolve(DependencyToken.Logger)
             )
     );
@@ -479,12 +507,14 @@ export const registerDepdendencies = () => {
             .split(',')
             .map((id) => id.trim())
             .filter(Boolean);
+
         return new DiscoveryModerationService(
             dependencyContainer.resolve(DependencyToken.DiscoveryService),
             dependencyContainer.resolve(DependencyToken.DiscoveryReportRepository),
             dependencyContainer.resolve(DependencyToken.DiscoveryPublicationRepository),
             dependencyContainer.resolve(DependencyToken.IdGenerator),
             new Set(admins),
+            dependencyContainer.resolve(DependencyToken.ObjectEraser),
             dependencyContainer.resolve(DependencyToken.Logger)
         );
     });
@@ -518,6 +548,43 @@ export const registerDepdendencies = () => {
                     dependencyContainer.resolve(DependencyToken.ImageStore),
                     dependencyContainer.resolve(DependencyToken.Logger)
                 ),
+                dependencyContainer.resolve(DependencyToken.Logger)
+            )
+    );
+
+    // Account deletion: owns the whole cascade and ends with the Better Auth rows.
+    register(
+        DependencyToken.ObjectEraser,
+        () =>
+            new BucketEraser({
+                endpoint: config.get('bucketEndpoint'),
+                accessKey: config.get('bucketAccessKey'),
+                secretKey: config.get('bucketSecretKey'),
+                bucketName: config.get('bucketName'),
+            })
+    );
+
+    register(
+        DependencyToken.AccountService,
+        () =>
+            new AccountService(
+                {
+                    lists: dependencyContainer.resolve(DependencyToken.ListRepository),
+                    recipes: dependencyContainer.resolve(DependencyToken.RecipeRepository),
+                    todos: dependencyContainer.resolve(DependencyToken.TodoRepository),
+                    mealPlans: dependencyContainer.resolve(DependencyToken.MealPlanRepository),
+                    labels: dependencyContainer.resolve(DependencyToken.LabelRepository),
+                    pushSubscriptions: dependencyContainer.resolve(DependencyToken.PushSubscriptionRepository),
+                    friends: dependencyContainer.resolve(DependencyToken.FriendRepository),
+                    invites: dependencyContainer.resolve(DependencyToken.ListInviteRepository),
+                    publications: dependencyContainer.resolve(DependencyToken.DiscoveryPublicationRepository),
+                    reports: dependencyContainer.resolve(DependencyToken.DiscoveryReportRepository),
+                    discovery: dependencyContainer.resolve(DependencyToken.DiscoveryService),
+                    images: dependencyContainer.resolve(DependencyToken.ObjectEraser),
+                    credentials: createCredentialsEraser(dependencyContainer.resolve(DependencyToken.Auth)),
+                    disconnect: (userId) =>
+                        dependencyContainer.resolve(DependencyToken.ListRealtimeHub).kickEverywhere(userId),
+                },
                 dependencyContainer.resolve(DependencyToken.Logger)
             )
     );

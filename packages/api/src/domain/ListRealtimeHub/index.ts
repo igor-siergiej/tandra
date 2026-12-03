@@ -27,11 +27,15 @@ export class ListRealtimeHub {
 
     leave(listTitle: string, socket: ListSocket): void {
         const room = this.rooms.get(listTitle);
+
         if (!room?.delete(socket)) return;
+
         if (room.size === 0) {
             this.rooms.delete(listTitle);
+
             return;
         }
+
         this.broadcastPresence(listTitle);
     }
 
@@ -43,10 +47,11 @@ export class ListRealtimeHub {
      * Close every connection a user has on a list, e.g. after they were removed from it.
      * Called from the route layer through the DI-resolved hub, which fallow cannot trace.
      */
-    // fallow-ignore-next-line unused-class-member
     kick(listTitle: string, userId: string): void {
         const room = this.rooms.get(listTitle);
+
         if (!room) return;
+
         for (const [socket, user] of [...room]) {
             if (user.id !== userId) continue;
             this.leave(listTitle, socket);
@@ -54,9 +59,17 @@ export class ListRealtimeHub {
         }
     }
 
+    /** Closes every connection the user has on any list, e.g. once their account is deleted. */
+    // fallow-ignore-next-line unused-class-member
+    kickEverywhere(userId: string): void {
+        for (const listTitle of [...this.rooms.keys()]) this.kick(listTitle, userId);
+    }
+
     presence(listTitle: string): PresenceUser[] {
         const unique = new Map<string, PresenceUser>();
+
         for (const user of this.rooms.get(listTitle)?.values() ?? []) unique.set(user.id, user);
+
         return [...unique.values()];
     }
 
@@ -66,8 +79,10 @@ export class ListRealtimeHub {
 
     private broadcast(listTitle: string, message: ServerMessage): void {
         const room = this.rooms.get(listTitle);
+
         if (!room) return;
         const data = JSON.stringify(message);
+
         for (const socket of [...room.keys()]) {
             try {
                 socket.send(data);

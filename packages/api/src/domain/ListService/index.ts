@@ -1,12 +1,13 @@
 import type { Logger } from '@imapps/api-utils';
-
 import type { Item, ItemCategory, List, ListType, User } from '@tandra/types';
 import { ITEM_CATEGORIES, ListType as ListTypeEnum } from '@tandra/types';
+
 import { AuthorizationService } from '../AuthorizationService';
 import type { FriendService } from '../FriendService';
 import type { IdGenerator } from '../IdGenerator';
 import type { ItemCategoryService } from '../ItemCategoryService';
 import type { ListRepository } from '../ListRepository';
+import { logErrorFields } from '../logError';
 import type { NotificationService } from '../NotificationService';
 import { resolveFriendMembers } from '../SharedMembers';
 import { isMergeableIngredient, resolveMergedQuantity, resolveMergedUnit } from './ingredientMatching';
@@ -45,18 +46,23 @@ export class ListService {
     private async categoriseInBackground(ref: string): Promise<void> {
         if (!this.itemCategoryService || this.categorising.has(ref)) return;
         this.categorising.add(ref);
+
         try {
             const list = await this.repo.getByRef(ref);
+
             if (!list) return;
             const pending = list.items.filter((item) => !item.category).slice(0, MAX_CATEGORISE_PER_PASS);
             let changed = false;
+
             for (const item of pending) {
                 const category = await this.itemCategoryService.categorise(item.name);
+
                 if (category && (await this.repo.setCategoryIfUnset(list.id, item.id, category))) changed = true;
             }
+
             if (changed) this.onListChanged?.(list.id);
         } catch (error) {
-            this.logger?.warn('Background item categorisation failed', { listRef: ref, error });
+            this.logger?.warn('Background item categorisation failed', { listId: ref, ...logErrorFields(error) });
         } finally {
             this.categorising.delete(ref);
         }
@@ -66,6 +72,7 @@ export class ListService {
     private backfillCategories(list: List): void {
         if (!this.itemCategoryService || list.items.every((item) => item.category)) return;
         const now = Date.now();
+
         if (now - (this.lastBackfill.get(list.id) ?? 0) < BACKFILL_COOLDOWN_MS) return;
         this.lastBackfill.set(list.id, now);
         void this.categoriseInBackground(list.id);
@@ -75,11 +82,14 @@ export class ListService {
         if (!ITEM_CATEGORIES.includes(category)) {
             throw Object.assign(new Error('Unknown item category'), { status: 400 });
         }
-        await this.modifyList(title, (list) => {
+
+        const { list: saved } = await this.modifyList(title, (list) => {
             this.findItem(list, itemId);
             list.items = list.items.map((item) => (item.id === itemId ? { ...item, category } : item));
         });
-        this.logger?.info('Item category set by user', { listTitle: title, itemId, category });
+
+        this.logger?.info('Item category set by user', { listId: saved.id, itemId, category });
+
         return { message: 'Category updated successfully' };
     }
 
@@ -115,6 +125,7 @@ export class ListService {
 
             if (revision !== null) {
                 list.revision = revision;
+
                 return { list, result };
             }
         }
@@ -122,9 +133,21 @@ export class ListService {
         throw Object.assign(new Error('List is being edited too quickly, please try again'), { status: 503 });
     }
 
+    /**
+     * The id to log for a list the caller addressed by `ref` (which may be a legacy title, so it is never logged
+     * itself). Only used on failure paths, where the list was not already resolved.
+     */
+    private async idForLog(ref: string): Promise<string | undefined> {
+        try {
+            return (await this.repo.getByRef(ref))?.id;
+        } catch {
+            return undefined;
+        }
+    }
+
     /** Owner first, then the friends the list is shared with (all by default, or the chosen subset). */
     private async resolveSharedUsers(
-        title: string,
+        listId: string,
         owner: User,
         selectedFriendIds?: Array<string>
     ): Promise<Array<User>> {
@@ -133,7 +156,7 @@ export class ListService {
         this.logger?.info(
             selectedFriendIds === undefined ? 'List auto-shared with friends' : 'List shared with selected friends',
             {
-                listTitle: title,
+                listId,
                 owner: owner.username,
                 sharedWithCount: members.length,
             }
@@ -152,7 +175,7 @@ export class ListService {
         // Backward compatibility: default to SHOPPING if listType is missing
         if (!list.listType) {
             this.logger?.warn('List missing listType field, defaulting to SHOPPING', {
-                listTitle: title,
+                listId: list.id,
             });
             list.listType = ListTypeEnum.SHOPPING;
         }
@@ -181,7 +204,7 @@ export class ListService {
                 ownerId: this.authorizationService.getEffectiveOwnerId(list),
             }));
         } catch (error) {
-            this.logger?.error('Failed to retrieve lists for user', { userId, error });
+            this.logger?.error('Failed to retrieve lists for user', { userId, ...logErrorFields(error) });
             throw error;
         }
     }
@@ -194,8 +217,11 @@ export class ListService {
         listType: ListType = ListTypeEnum.SHOPPING,
         id?: string
     ) {
+        const listId = id ?? this.idGenerator.generate();
+
         try {
             const replay = id ? await this.repo.getByRef(id) : null;
+
             if (replay && replay.id === id) {
                 return replay; // idempotent replay
             }
@@ -205,10 +231,10 @@ export class ListService {
                 throw Object.assign(new Error('A list with that name already exists'), { status: 409 });
             }
 
-            const users = await this.resolveSharedUsers(title, owner, selectedFriendIds);
+            const users = await this.resolveSharedUsers(listId, owner, selectedFriendIds);
 
             const list: List = {
-                id: id ?? this.idGenerator.generate(),
+                id: listId,
                 title,
                 dateAdded,
                 items: [],
@@ -220,7 +246,6 @@ export class ListService {
             await this.repo.insert(list);
             this.logger?.info('List created', {
                 listId: list.id,
-                listTitle: title,
                 owner: owner.username,
                 userCount: users.length,
                 listType,
@@ -228,11 +253,7 @@ export class ListService {
 
             return list;
         } catch (error) {
-            this.logger?.error('Failed to create list', {
-                listTitle: title,
-                owner: owner.username,
-                error,
-            });
+            this.logger?.error('Failed to create list', { listId, owner: owner.username, ...logErrorFields(error) });
             throw error;
         }
     }
@@ -255,6 +276,7 @@ export class ListService {
 
             if (id) {
                 const already = list.items.find((i) => i.id === id);
+
                 if (already) return already;
             }
 
@@ -277,8 +299,7 @@ export class ListService {
             await this.repo.pushItem(list.id, item);
             void this.categoriseInBackground(list.id);
             this.logger?.info('Item added to list', {
-                listTitle: title,
-                itemName,
+                listId: list.id,
                 itemId: item.id,
                 quantity,
                 unit,
@@ -290,7 +311,10 @@ export class ListService {
 
             return item;
         } catch (error) {
-            this.logger?.error('Failed to add item to list', { listTitle: title, itemName, error });
+            this.logger?.error('Failed to add item to list', {
+                listId: await this.idForLog(title),
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }
@@ -305,7 +329,7 @@ export class ListService {
 
             const trimmedName = newItemName.trim();
 
-            await this.modifyList(title, (list) => {
+            const { list: saved } = await this.modifyList(title, (list) => {
                 const target = this.findItem(list, itemId);
 
                 if (trimmedName === target.name) {
@@ -326,9 +350,8 @@ export class ListService {
             });
 
             this.logger?.info('Item name updated', {
-                listTitle: title,
+                listId: saved.id,
                 itemId,
-                newItemName: trimmedName,
             });
 
             return {
@@ -337,10 +360,9 @@ export class ListService {
             };
         } catch (error) {
             this.logger?.error('Failed to update item name', {
-                listTitle: title,
+                listId: await this.idForLog(title),
                 itemId,
-                newItemName,
-                error,
+                ...logErrorFields(error),
             });
             throw error;
         }
@@ -348,13 +370,13 @@ export class ListService {
 
     async setItemSelected(title: string, itemId: string, isSelected: boolean) {
         try {
-            await this.modifyList(title, (list) => {
+            const { list: saved } = await this.modifyList(title, (list) => {
                 this.findItem(list, itemId);
                 list.items = list.items.map((item) => (item.id === itemId ? { ...item, isSelected } : item));
             });
 
             this.logger?.info('Item selection updated', {
-                listTitle: title,
+                listId: saved.id,
                 itemId,
                 isSelected,
             });
@@ -362,10 +384,10 @@ export class ListService {
             return { message: 'Updated Successfully' };
         } catch (error) {
             this.logger?.error('Failed to update item selection', {
-                listTitle: title,
+                listId: await this.idForLog(title),
                 itemId,
                 isSelected,
-                error,
+                ...logErrorFields(error),
             });
             throw error;
         }
@@ -373,7 +395,7 @@ export class ListService {
 
     async updateItemQuantity(title: string, itemId: string, quantity?: number, unit?: string) {
         try {
-            await this.modifyList(title, (list) => {
+            const { list: saved } = await this.modifyList(title, (list) => {
                 this.findItem(list, itemId);
                 list.items = list.items.map((item) =>
                     item.id === itemId
@@ -387,7 +409,7 @@ export class ListService {
             });
 
             this.logger?.info('Item quantity updated', {
-                listTitle: title,
+                listId: saved.id,
                 itemId,
                 quantity,
                 unit,
@@ -396,11 +418,11 @@ export class ListService {
             return { message: 'Quantity updated successfully' };
         } catch (error) {
             this.logger?.error('Failed to update item quantity', {
-                listTitle: title,
+                listId: await this.idForLog(title),
                 itemId,
                 quantity,
                 unit,
-                error,
+                ...logErrorFields(error),
             });
             throw error;
         }
@@ -411,18 +433,22 @@ export class ListService {
             const { list, result: selectedCount } = await this.modifyList(title, (current) => {
                 const selected = current.items.filter((item) => item.isSelected).length;
                 current.items = current.items.filter((item) => !item.isSelected);
+
                 return selected;
             });
 
             this.logger?.info('Selected items cleared from list', {
-                listTitle: title,
+                listId: list.id,
                 clearedItemCount: selectedCount,
                 remainingItemCount: list.items.length,
             });
 
             return list;
         } catch (error) {
-            this.logger?.error('Failed to clear selected items', { listTitle: title, error });
+            this.logger?.error('Failed to clear selected items', {
+                listId: await this.idForLog(title),
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }
@@ -435,14 +461,18 @@ export class ListService {
             });
 
             this.logger?.info('Item deleted from list', {
-                listTitle: title,
+                listId: list.id,
                 itemId,
                 remainingItemCount: list.items.length,
             });
 
             return list;
         } catch (error) {
-            this.logger?.error('Failed to delete item', { listTitle: title, itemId, error });
+            this.logger?.error('Failed to delete item', {
+                listId: await this.idForLog(title),
+                itemId,
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }
@@ -468,17 +498,15 @@ export class ListService {
             });
 
             this.logger?.info('List renamed', {
-                oldTitle: title,
-                newTitle: newTitle.trim(),
+                listId: list.id,
                 itemCount: list.items.length,
             });
 
             return { message: 'List updated successfully', newTitle: newTitle.trim() };
         } catch (error) {
             this.logger?.error('Failed to update list title', {
-                oldTitle: title,
-                newTitle,
-                error,
+                listId: await this.idForLog(title),
+                ...logErrorFields(error),
             });
             throw error;
         }
@@ -487,13 +515,17 @@ export class ListService {
     async deleteList(title: string) {
         try {
             const list = await this.repo.getByRef(title);
+
             if (list) await this.repo.deleteById(list.id);
 
-            this.logger?.info('List deleted', { listTitle: title });
+            this.logger?.info('List deleted', { listId: list?.id });
 
             return { message: 'List deleted successfully' };
         } catch (error) {
-            this.logger?.error('Failed to delete list', { listTitle: title, error });
+            this.logger?.error('Failed to delete list', {
+                listId: await this.idForLog(title),
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }
@@ -503,14 +535,18 @@ export class ListService {
             const { list, result: clearedCount } = await this.modifyList(title, (current) => {
                 const count = current.items.length;
                 current.items = [];
+
                 return count;
             });
 
-            this.logger?.info('List cleared', { listTitle: title, clearedItemCount: clearedCount });
+            this.logger?.info('List cleared', { listId: list.id, clearedItemCount: clearedCount });
 
             return list;
         } catch (error) {
-            this.logger?.error('Failed to clear list', { listTitle: title, error });
+            this.logger?.error('Failed to clear list', {
+                listId: await this.idForLog(title),
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }
@@ -527,15 +563,18 @@ export class ListService {
             if (current.ownerId !== ownerId) {
                 throw Object.assign(new Error('List not found'), { status: 404 });
             }
+
             if (current.users.some((u) => u.id === claimer.id)) {
                 throw Object.assign(new Error('User is already in this list'), { status: 400 });
             }
+
             current.users.push(claimer);
+
             return claimer;
         });
 
         this.logger?.info('User joined via invite', {
-            listTitle: title,
+            listId: list.id,
             joinedUser: added.username,
             invitedBy: ownerId,
         });
@@ -554,26 +593,21 @@ export class ListService {
                 throw Object.assign(new Error('Only the list owner can manage users'), { status: 403 });
             }
 
-            // Validate friendship by id
-            if (!this.friendService || !(await this.friendService.areFriends(requestingUserId, friendId))) {
-                throw Object.assign(new Error('Can only share with friends'), { status: 403 });
-            }
+            const [newMember] = await resolveFriendMembers(this.friendService, requestingUserId, [friendId]);
 
             // Check if user is already in the list
             if (current.users.some((u) => u.id === friendId)) {
                 throw Object.assign(new Error('User is already in this list'), { status: 400 });
             }
 
-            const [newMember] = (await this.friendService.listFriends(requestingUserId)).filter(
-                (f) => f.id === friendId
-            );
-
+            if (!newMember) throw Object.assign(new Error('Can only share with friends'), { status: 403 });
             current.users.push(newMember);
+
             return newMember;
         });
 
         this.logger?.info('User added to list', {
-            listTitle: title,
+            listId: list.id,
             addedUser: friend.username,
             addedBy: requestingUserId,
         });
@@ -594,6 +628,7 @@ export class ListService {
 
             // Cannot remove the owner
             const effectiveOwnerId = this.authorizationService.getEffectiveOwnerId(current);
+
             if (userIdToRemove === effectiveOwnerId) {
                 throw Object.assign(new Error('Cannot remove the list owner'), { status: 400 });
             }
@@ -605,6 +640,7 @@ export class ListService {
 
             // Check if user is in the list
             const userExists = current.users.some((u) => u.id === userIdToRemove);
+
             if (!userExists) {
                 throw Object.assign(new Error('User is not in this list'), { status: 400 });
             }
@@ -613,7 +649,7 @@ export class ListService {
         });
 
         this.logger?.info('User removed from list', {
-            listTitle: title,
+            listId: list.id,
             removedUserId: userIdToRemove,
             removedBy: requestingUserId,
         });
@@ -654,6 +690,7 @@ export class ListService {
                             ...(raw.quantity !== undefined && { quantity: raw.quantity }),
                             ...(raw.unit !== undefined && { unit: raw.unit }),
                         };
+
                         items.push(item);
                         names.push(item.name);
                         addedCount++;
@@ -671,13 +708,14 @@ export class ListService {
                 }
 
                 current.items = items;
+
                 return { added: addedCount, skipped: skippedCount, addedNames: names };
             });
 
             if (added > 0) void this.categoriseInBackground(list.id);
 
             this.logger?.info('Items bulk added to list', {
-                listTitle: title,
+                listId: list.id,
                 userId,
                 addedCount: added,
                 skippedCount: skipped,
@@ -689,7 +727,11 @@ export class ListService {
 
             return { added, skipped };
         } catch (error) {
-            this.logger?.error('Failed to add items to list', { listTitle: title, userId, error });
+            this.logger?.error('Failed to add items to list', {
+                listId: await this.idForLog(title),
+                userId,
+                ...logErrorFields(error),
+            });
             throw error;
         }
     }

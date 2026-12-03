@@ -14,7 +14,8 @@
   },
   "ci": {
     "workflowNames": ["PR"],
-    "checkNamesRequired": ["lint", "test", "e2e", "fallow-deadcode"]
+    "postTimings": true,
+    "checkNamesRequired": ["lint", "test", "test-web", "e2e", "fallow-deadcode", "docker-build-api", "docker-build-web"]
   },
   "deploy": {
     "workflowName": "CD",
@@ -26,5 +27,6 @@
   },
   "targetEnvironment": "production",
   "retryPolicy": { "implement": 3, "e2e_local": 3, "ci": 3, "deploy": 2, "e2e_live": 1 },
-  "github": { "defaultBranch": "main", "mergeMethod": "squash" }
+  "github": { "defaultBranch": "main", "mergeMethod": "squash" },
+  "factory": { "sandbox": { "mongo": true, "allowHosts": ["tandra.uk"] } }
 }

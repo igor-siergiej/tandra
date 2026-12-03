@@ -1,4 +1,5 @@
 import { z } from 'zod';
+
 import { ITEM_CATEGORIES } from './index';
 
 // Request-body contracts shared by the API (which enforces them) and the web (which can reuse them to pre-validate).
@@ -7,8 +8,10 @@ import { ITEM_CATEGORIES } from './index';
 
 const text = z.string().trim().min(1, 'is required and must be a non-empty string');
 const id = z.string().min(1);
+
 // dateAdded arrives as an ISO string from JSON.
 const dateLike = z.union([z.string(), z.date()]);
+
 // A timezone-agnostic YYYY-MM-DD day; a full ISO instant is tolerated because older clients sent one.
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'must be a YYYY-MM-DD day');
 
@@ -148,6 +151,11 @@ export const pushSubscribeBody = z.object({
 });
 
 export const pushUnsubscribeBody = z.object({ endpoint: text });
+
+// The username typed to confirm deleting the account; the server compares it with the signed-in user's own.
+export const deleteAccountBody = z.object({
+    username: z.string().min(1, 'is required and must be a non-empty string'),
+});
 
 export const createMealPlanBody = z.object({
     date: day,

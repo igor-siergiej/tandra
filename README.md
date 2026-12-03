@@ -76,15 +76,33 @@ Bun-workspace monorepo — `packages/web`, `packages/api`, `packages/types`
   daily scheduler in the api sends todo reminders.
 - **sharing** — friend codes, per-list/per-recipe members, and list invite
   links (`/api/lists/invites/*`).
-- **AI** — everything goes through fal.ai with `FAL_KEY`: images via
-  `fal-ai/flux/schnell` (`FalImageGenerator`), text via `fal-ai/any-llm`
-  (`FalLlmClient`, default model `google/gemini-2.5-flash-lite`) for recipe
-  tagging, substitutes, item aisles and spoken-item parsing. Recipe import
+- **AI** — images go through fal.ai with `FAL_KEY` (`fal-ai/flux/schnell`,
+  `FalImageGenerator`). Text goes to the Gemini API with `GEMINI_API_KEY`
+  (`FalLlmClient`, `generateContent`, default model `gemini-3.5-flash-lite`)
+  for recipe import, tagging, substitutes, item aisles and spoken-item
+  parsing. Every call uses native structured output: the request carries a
+  JSON schema generated from the call's Zod schema, so there is no
+  brace-slicing and no validation re-prompt (an invalid reply is a 502).
+  `FAL_KEY` no longer enables any text AI: create the `GEMINI_API_KEY`
+  secret in the deployment (Dokploy `tandra-api` environment) before
+  releasing this change, or recipe import, tagging, substitutes, item aisles
+  and voice add answer `503 ai_disabled` until it exists.
+  Recipe import
   is JSON-LD first, then HTML heuristics; the LLM is only a third tier when
   `RECIPE_IMPORT_LLM_ENABLED`, or the sole parser when
   `RECIPE_IMPORT_LLM_FIRST`. Outbound fetches of recipe pages and images go
   through the SSRF guard in `infrastructure/safeFetch.ts`. AI routes are
   rate-limited (`middleware/aiRateLimit.ts`).
+
+  **Criterion 3 waiver (tandra #76).** The owner waived the live before/after
+  run on ~10 real recipe URLs (journal waits 192 and 194, 2026-11-19: "skip the
+  live comparison and ship on the tests and code review" and "Amend criterion 3
+  to drop the live comparison and accept the card as verified"). The build
+  sandbox has no `GEMINI_API_KEY` and no outbound network, so the run could not
+  be done. After deploy the owner can run
+  `bun run import:compare <urls.txt> --price-in N --price-out N` on commit
+  `07b40eef` (before, needs `FAL_KEY`) and on the branch head (after, needs
+  `GEMINI_API_KEY`) and diff the JSON outputs.
 - **Discover** — shared recipe library fed from the Wikibooks Cookbook and
   user-published recipes; public read-only `/api/public/discover/*` (CORS
   allow-list `PUBLIC_DISCOVER_ORIGINS`) feeds the marketing site. See
@@ -105,8 +123,9 @@ required value).
 | `BUCKET_ENDPOINT`, `BUCKET_NAME`, `BUCKET_ACCESS_KEY`, `BUCKET_SECRET_KEY` | yes | S3-compatible object store (RustFS) |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | yes | Better Auth at `/api/auth/*`: cookie-signing secret and the public origin the browser sees |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Google sign-in (both or neither) |
-| `FAL_KEY`, `FAL_MODEL`, `FAL_RECIPE_MODEL` | no | fal.ai key and model overrides |
-| `RECIPE_IMPORT_LLM_ENABLED`, `RECIPE_IMPORT_LLM_FIRST`, `RECIPE_IMPORT_LLM_API_KEY`, `RECIPE_IMPORT_LLM_MODEL` | no | recipe-import LLM tier; the key falls back to `FAL_KEY` |
+| `FAL_KEY`, `FAL_MODEL`, `FAL_RECIPE_MODEL` | no | fal.ai key and model overrides (image generation only) |
+| `GEMINI_API_KEY` | no | Gemini API key for every text AI feature |
+| `RECIPE_IMPORT_LLM_ENABLED`, `RECIPE_IMPORT_LLM_FIRST`, `RECIPE_IMPORT_LLM_API_KEY`, `RECIPE_IMPORT_LLM_MODEL` | no | recipe-import LLM tier; the key falls back to `GEMINI_API_KEY`; the model defaults to `gemini-3.5-flash-lite` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | no | Web Push |
 | `OPENSEARCH_URL` | no | Discover search index; unset = Discover off |
 | `OPENSEARCH_INDEX` | no | alias the Discover index lives under (default `discovery-recipes`), so several APIs can share one engine |
@@ -121,6 +140,33 @@ Installing dependencies needs `NODE_AUTH_TOKEN` for the `@imapps/*` registry
 (`.bunfig.toml`); the Dockerfiles take it as a build arg. Tests add
 `OPENSEARCH_TEST_URL` (api integration tests), `E2E_OPENSEARCH_URL`,
 `E2E_BASE_URL`, `E2E_WORKERS` and `E2E_PORT_BASE` (Playwright).
+
+### Analytics choices
+
+Settings → Privacy controls this browser's analytics: Usage statistics defaults to on;
+session recordings default to off. Signed-in users can accept or dismiss the first-run
+recordings prompt, then change either choice in Settings.
+
+| localStorage key | Meaning | Lifetime |
+| --- | --- | --- |
+| `umami.disabled` | Any non-empty value disables usage statistics; enabling removes it | Until cleared by the user |
+| `tandra.replayConsent` | `true` permits session recordings; `false` withdraws consent | Until cleared by the user |
+| `tandra.analyticsPromptSeen` | `true` remembers an answered or dismissed first-run prompt | Until cleared by the user |
+
+If a storage write fails, opt-outs and replay choices still apply for the current visit,
+including after remounting the controls. A failed usage opt-in stays OFF until the stored
+`umami.disabled` flag can be cleared: Umami reads that flag directly, so a visit-only ON
+override would not restore tracking. Retry the switch after browser storage recovers.
+Settings and the dismissed prompt warn when a choice could not be saved and must be
+checked after refreshing. Failed opt-outs also block automatic page-view and heatmap
+requests. When storage cannot be read, tracking stays off.
+Enabling usage after an opted-out launch loads both the tracker and heatmap recorder.
+If opt-out happened during the tracker download, the next opt-in retries initialization
+so page views and navigation tracking resume. Recordings still require their separate
+opt-in. Replay sampling and masking remain server-side Umami settings.
+
+The public notice's storage table lives in `tandra-site/src/pages/privacy.astro`, outside
+this worktree. `e2e/tests/analytics-privacy-notice.spec.ts` checks its published rows.
 
 ## Running it
 
@@ -157,7 +203,7 @@ Root `package.json`:
 | `reindex:discovery` | rebuild the OpenSearch Discover index from Mongo |
 | `discover:ingest`, `discover:validate` | Wikibooks Cookbook ingest / library validation ([docs/discovery-ingest.md](docs/discovery-ingest.md)) |
 | `auth:reset-password` | auth admin; see [Admin](#admin) |
-| `lint`, `lint:fix`, `format` | Biome |
+| `lint`, `lint:fix`, `format` | Vite+ (`vp check` / `vp fmt`: Oxlint + Oxfmt) |
 | `test:e2e`, `test:e2e:ui`, `test:e2e:update-snapshots` | Playwright |
 | `tsc:e2e` | type-check `e2e/` |
 | `test:scripts` | Bun tests for `scripts/` (coverage gate, release-notes collector) |
@@ -177,11 +223,11 @@ It uses the api's `CONNECTION_URI` / `DATABASE_NAME` / `BETTER_AUTH_SECRET` /
 ### Testing
 
 ```bash
-bun run lint                                       # Biome
+bun run lint                                       # vp check: Oxfmt + Oxlint
 bunx tsc -p packages/api/tsconfig.json --noEmit    # API types
 bunx tsc -p packages/web/tsconfig.app.json --noEmit # web types
 bun run --filter @tandra/api test               # Bun runner; 90 % coverage gate
-bun run --filter @tandra/web test               # Vitest component tests
+bun run --filter @tandra/web test               # Vitest (vp test) component tests
 bun run test:e2e                                   # Playwright; needs the dev stack
 bun run load:local                                 # k6 (manual; see scripts/load)
 ```
@@ -209,17 +255,38 @@ label picks out small, contained starting points.
 
 ## CI/CD
 
-- **`pr.yml`** on every PR: `lint` (Biome + `tsc:e2e`), then in parallel
+The factory sandbox allows `tandra.uk` so build and verification jobs can read
+the published [privacy notice](https://tandra.uk/privacy/) and verify storage
+disclosures maintained in the separate `tandra-site` repository. The allowance
+comes from the trusted base branch's `jott-config.json`; changing a card's copy
+does not grant access.
+
+- **`pr.yml`** on every PR: `lint` (`vp check` + `tsc:e2e`), then in parallel
   `test` (`tsc --noEmit`, api tests with coverage against a real OpenSearch
-  service, web tests, script tests, 90 % gate), `e2e`, `fallow-deadcode` and
-  `semgrep`. Playwright runs as four `e2e-shard` jobs (`--shard=N/4`), each
+  service, 90 % gate), `test-web` (web tests and script tests; no service
+  containers, so it doesn't wait for OpenSearch), `e2e`, `fallow-deadcode` and
+  `semgrep`. `docker-build-api` and `docker-build-web` start at once, not
+  waiting for `lint`: they build `Dockerfile.api` / `Dockerfile.web` with CD's
+  `NODE_AUTH_TOKEN` build arg, build-only (no push, no run) with a buildx
+  `type=gha` cache, so a broken image fails the PR instead of CD; Dependabot
+  PRs skip them (no Actions secrets), like `semgrep`. Playwright runs as four
+  `e2e-shard` jobs (`--shard=N/4`), each
   starting Mongo 7 + OpenSearch in the background and running three workers,
   each with its own api, web server, database and search alias
   (`e2e/stack.ts`); the `e2e` job passes only if
   every shard passed, and `report` merges the shards' blob reports into one
   HTML report (artifact `playwright-report`, published to GitHub Pages and
-  linked from a sticky PR comment). `.kanban-cli.json` treats `lint`,
-  `test`, `e2e`, `fallow-deadcode` as the required checks.
+  linked from a sticky PR comment). `jott-config.json` treats `lint`,
+  `test`, `test-web`, `e2e`, `fallow-deadcode`, `docker-build-api`, `docker-build-web`
+  as the required checks.
+  Verification on [PR #313](https://github.com/igor-siergiej/tandra/pull/313):
+  [initial run](https://github.com/igor-siergiej/tandra/actions/runs/43661871093/attempts/1)
+  built API/web in 97s/94s (slowest other job: e2e shard 1, 121s);
+  [same-SHA warm-cache run](https://github.com/igor-siergiej/tandra/actions/runs/43661871093/attempts/2)
+  took 14s/26s (slowest other job: test, 136s), with cached install/build layers.
+  An [isolated mutation run](https://github.com/igor-siergiej/tandra/actions/runs/43661835456)
+  removed only the three `COPY patches patches/` lines; both image jobs failed
+  with `patch file not found: patches/playwright-core@1.65.0.patch`.
 - **`cd.yml`** on push to `main`: semantic-release (version bump in every
   `package.json`, `CHANGELOG.md`, `packages/web/src/data/release-notes.json`
   from `Release-Notes:` trailers) → `publish-images.sh` from the
@@ -239,6 +306,23 @@ label picks out small, contained starting points.
   Prometheus scrapes `/api/metrics`. The authoritative map is
   `docs/homelab.md` in the `foundry` repo. Production env values live in
   Dokploy and are not in this repo.
+
+## Operational log privacy
+
+- API events identify lists, items and recipes by id, never by title, name, ingredients, instructions or voice text.
+  Dependency errors are reduced to a known error class and numeric error code; messages, stacks, causes and attached
+  documents can echo private content and must not be passed to the logger.
+- HTTP request logs use matched route templates, not raw paths (legacy list links and item-image paths contain names).
+- `/api/logs` accepts only scalar context keys `userId`, `listId`, `itemId`, `recipeId`, `route`, `error`, `errorName`
+  and `errorMessage`. Structured errors and other keys are dropped; only known content-independent browser error
+  messages are retained. Frontend URLs omit query/hash and replace `/list/<reference>` with `/list/:listId`.
+  Callers must keep event messages static and put identifiers, not user content, in the allowed fields.
+- The Grafana API dashboard and Loki configuration live in the separate `foundry` repository, not this checkout.
+  Remove the `meta[0].itemName` image-generation column (those images have no item id), or use aggregate counts.
+  An authorised operator must confirm the **live** Loki `retention_period: 30d` and, after deployment, add a uniquely
+  named test item and check `logcli query '{container=~"app-hack-neural-circuit-s9qq5e.*"} |~ "<test item name>"'`.
+  Use a time window covering the new addition; no matching lines is the expected result. Local tests do not establish
+  either live retention or the post-deploy result.
 
 ## Docs
 
@@ -282,18 +366,20 @@ the API. Mongo and RustFS persist into named volumes (`mongo-data`, `rustfs-data
 A one-shot `rustfs-init` container (the `rc` CLI) creates the configured bucket
 on first run.
 
-`FAL_KEY` is optional. Without it, the API wires disabled AI
-implementations and every AI endpoint (recipe import, image generation,
-ingredient substitutes, voice add) responds with
+`GEMINI_API_KEY` and `FAL_KEY` are optional. Without them, the API wires disabled AI
+implementations and the matching AI endpoints (recipe import, ingredient
+substitutes, voice add with `GEMINI_API_KEY`; image generation with `FAL_KEY`) respond with
 `503 { error: 'ai_disabled' }`. The web reads `GET /api/features` on boot
 and hides those entry points with a short "Not available on this server"
 note. The rest of the app — lists, recipes, calendar, sharing, PWA/offline,
 item/recipe creation with a default placeholder picture — works exactly as
 it does in production.
 
-`RECIPE_IMPORT_LLM_API_KEY` is also optional and falls back to `FAL_KEY`
-when unset. If you set only the LLM key, recipe import and substitutes
-work but image generation stays off.
+`RECIPE_IMPORT_LLM_API_KEY` is also optional and, when set, is used instead of
+`GEMINI_API_KEY`. It must be a Google Gemini key: it used to be allowed to hold
+a fal key, and a leftover fal key there now makes every text AI call fail with
+a 502, so replace or unset it when upgrading. If you set only a Gemini key,
+recipe import and substitutes work but image generation stays off.
 
 Backups: `docker compose exec -T mongo mongodump --archive` (or
 `mongodump` to a mounted dir) for MongoDB, and an `rc mirror` (the

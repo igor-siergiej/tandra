@@ -2,6 +2,7 @@ import type { Logger } from '@imapps/api-utils';
 
 import { withImageExtension } from '../../infrastructure/objectKey';
 import type { ImageStore } from '../ImageService/types';
+import { logErrorFields } from '../logError';
 import { assessImage } from './imageLicence';
 import type { WikibooksImageInfo, WikibooksSource } from './types';
 
@@ -45,10 +46,12 @@ export class WikibooksCoverService {
         info: WikibooksImageInfo | undefined
     ): Promise<CoverOutcome> {
         if (!filename) return { fields: {}, decided: true };
+
         // No answer from the wiki for this name: the lookup failed, which is not the same as "no picture".
         if (!info) return { fields: {}, decided: false };
 
         const assessment = assessImage(info);
+
         if (!assessment.ok) return { fields: {}, decided: true, refused: assessment.reason };
 
         try {
@@ -57,6 +60,7 @@ export class WikibooksCoverService {
             // A key of its own per recipe: it names neither a person nor a private recipe, and a rebuilt page gets a fresh one.
             const key = withImageExtension(`${COVER_PREFIX}/${libraryId}/${Date.now()}`, contentType);
             await this.images.putObject(key, download.buffer, { contentType });
+
             return {
                 fields: {
                     coverImageKey: key,
@@ -68,9 +72,9 @@ export class WikibooksCoverService {
         } catch (error) {
             this.logger?.warn('Wikibooks cover could not be stored, will retry next run', {
                 libraryId,
-                filename,
-                error: (error as Error).message,
+                ...logErrorFields(error),
             });
+
             return { fields: {}, decided: false };
         }
     }

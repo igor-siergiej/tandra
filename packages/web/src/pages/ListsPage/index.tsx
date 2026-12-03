@@ -2,6 +2,8 @@ import type { ListType } from '@tandra/types';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ListPlus } from 'lucide-react';
 import { useEffect } from 'react';
+
+import { AnalyticsConsentPrompt } from '../../components/AnalyticsConsentPrompt';
 import ListsList from '../../components/ListsList';
 import { ListsSkeleton } from '../../components/LoadingSkeleton';
 import ToolBar from '../../components/ToolBar';
@@ -15,10 +17,12 @@ import { logger } from '../../utils/logger';
 const ListsPage = () => {
     const user = useListUser();
     const source = useListSource();
+
     const { data, isLoading, isError, refetch } = useQuery({
         ...source.listsQuery(user?.id || ''),
         enabled: !!user?.id,
     });
+
     const { registerRefresh } = usePullToRefreshContext();
     const createList = useCreateList(user);
 
@@ -36,11 +40,13 @@ const ListsPage = () => {
 
     if (!user?.id) {
         logger.warn('Lists page accessed without user');
+
         return <div>User not available</div>;
     }
 
     const pageContent = (
         <div className="flex flex-col space-y-6">
+            <AnalyticsConsentPrompt />
             {data && data.length > 0 ? (
                 <ListsList lists={data} refetch={refetch} currentUserId={user.id} />
             ) : (

@@ -1,6 +1,8 @@
 import type { Logger } from '@imapps/api-utils';
 import type { Item, List, Todo, User } from '@tandra/types';
+
 import type { WebPushSender } from '../../infrastructure/WebPushSender';
+import { logErrorFields } from '../logError';
 import type { PushSubscriptionRepository } from '../PushSubscriptionRepository';
 
 interface NotificationPayload {
@@ -22,6 +24,7 @@ export const MAX_NAMES_SHOWN = 3;
 export const formatAddedBody = (username: string, names: string[]): string => {
     const shown = names.slice(0, MAX_NAMES_SHOWN).join(', ');
     const extra = names.length - MAX_NAMES_SHOWN;
+
     return extra > 0 ? `${username} added ${shown} and ${extra} more` : `${username} added ${shown}`;
 };
 
@@ -56,11 +59,15 @@ export class NotificationService {
     /** Immediate (undebounced) push to a todo's shared members when it's created already shared. */
     async notifyTodoShared(todo: Todo, actor: User): Promise<void> {
         const recipientIds = (todo.users ?? []).map((u) => u.id).filter((id) => id !== actor.id);
-        await this.fanOut(recipientIds, todo.title, {
-            title: 'Shared todo',
-            body: `${actor.username} shared a todo: ${todo.title}`,
-            data: { url: '/calendar' },
-        });
+        await this.fanOut(
+            recipientIds,
+            { todoId: todo.id },
+            {
+                title: 'Shared todo',
+                body: `${actor.username} shared a todo: ${todo.title}`,
+                data: { url: '/calendar' },
+            }
+        );
     }
 
     private buffer(list: List, actor: User, names: string[]): void {
@@ -76,6 +83,7 @@ export class NotificationService {
             existing.list = list;
             clearTimeout(existing.timer);
             existing.timer = setTimeout(() => void this.flush(key), this.debounceMs);
+
             return;
         }
 
@@ -89,26 +97,37 @@ export class NotificationService {
 
     private async flush(key: string): Promise<void> {
         const entry = this.buffers.get(key);
+
         if (!entry) {
             return;
         }
+
         this.buffers.delete(key);
 
         const recipientIds = entry.list.users.map((u) => u.id).filter((id) => id !== entry.actor.id);
-        await this.fanOut(recipientIds, entry.list.title, {
-            title: entry.list.title,
-            body: formatAddedBody(entry.actor.username, entry.names),
-            data: { url: `/list/${entry.list.id}` },
-        });
+        await this.fanOut(
+            recipientIds,
+            { listId: entry.list.id },
+            {
+                title: entry.list.title,
+                body: formatAddedBody(entry.actor.username, entry.names),
+                data: { url: `/list/${entry.list.id}` },
+            }
+        );
     }
 
-    private async fanOut(recipientIds: string[], subject: string, payload: NotificationPayload): Promise<void> {
+    private async fanOut(
+        recipientIds: string[],
+        source: { listId?: string; todoId?: string },
+        payload: NotificationPayload
+    ): Promise<void> {
         try {
             if (recipientIds.length === 0 || !this.sender.isConfigured()) {
                 return;
             }
 
             const subs = await this.repo.findByUserIds(recipientIds);
+
             if (subs.length === 0) {
                 return;
             }
@@ -117,13 +136,14 @@ export class NotificationService {
             const results = await Promise.all(subs.map((sub) => this.sender.send(sub, body)));
 
             const dead = subs.filter((_, i) => results[i] === 'gone').map((s) => s.endpoint);
+
             if (dead.length > 0) {
                 await this.repo.deleteByEndpoints(dead);
             }
         } catch (error) {
             this.logger?.error('Notification fan-out failed', {
-                subject,
-                error: (error as Error).message,
+                ...source,
+                ...logErrorFields(error),
             });
         }
     }

@@ -1,10 +1,12 @@
 import { APIError } from '@imapps/api-utils/hono';
 import type { ListType } from '@tandra/types';
 import type { Context } from 'hono';
+
 import { dependencyContainer } from '../../dependencies';
 import { DependencyToken } from '../../dependencies/types';
 import type { AuthorizationService } from '../../domain/AuthorizationService';
 import type { ListService } from '../../domain/ListService';
+import { logErrorFields } from '../../domain/logError';
 import type { HonoVars } from '../handlerUtils';
 
 interface HttpError {
@@ -14,18 +16,21 @@ interface HttpError {
 
 const getListService = (): ListService => dependencyContainer.resolve(DependencyToken.ListService);
 const getLogger = () => dependencyContainer.resolve(DependencyToken.Logger);
+
 const getAuthorizationService = (): AuthorizationService =>
     dependencyContainer.resolve(DependencyToken.AuthorizationService);
 
 const verifyListAccess = async (
     title: string,
     authenticatedUser: { id: string; username: string }
-): Promise<boolean> => {
+): Promise<{ hasAccess: boolean; listId?: string }> => {
     try {
         const list = await getListService().getList(title);
-        return list.users?.some((u: { id: string; username: string }) => u.id === authenticatedUser.id) || false;
+        const hasAccess = list.users?.some((u: { id: string; username: string }) => u.id === authenticatedUser.id);
+
+        return { hasAccess: hasAccess || false, listId: list.id };
     } catch {
-        return false;
+        return { hasAccess: false };
     }
 };
 
@@ -62,21 +67,25 @@ const resolveItemOperation = (body: {
     return null;
 };
 
+// The route param may be a legacy list title, so handlers log the resolved `listId` this returns, never the param.
 const ensureListAccess = async (
     c: Context<HonoVars>,
     title: string,
     authenticatedUser: { id: string; username: string },
     logger: ReturnType<typeof getLogger>
-): Promise<Response | null> => {
-    const hasAccess = await verifyListAccess(title, authenticatedUser);
+): Promise<{ denied: Response | null; listId?: string }> => {
+    const { hasAccess, listId } = await verifyListAccess(title, authenticatedUser);
+
     if (!hasAccess) {
         logger.warn('Unauthorized list access attempt', {
             authenticatedUserId: authenticatedUser.id,
-            listTitle: title,
+            listId,
         });
-        return c.json({ error: 'Forbidden' }, 403);
+
+        return { denied: c.json({ error: 'Forbidden' }, 403) };
     }
-    return null;
+
+    return { denied: null, listId };
 };
 
 const failWith = (
@@ -86,7 +95,7 @@ const failWith = (
     meta: Record<string, unknown>
 ): never => {
     const err = error as { status?: number; message?: string };
-    logger.error(message, { ...meta, error: err.message });
+    logger.error(message, { ...meta, ...logErrorFields(error) });
     throw new APIError(err.message ?? 'Internal Server Error', err.status ?? 500);
 };
 
@@ -95,20 +104,22 @@ export const getList = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const list = await getListService().getList(title);
         const effectiveOwnerId = getAuthorizationService().getEffectiveOwnerId(list);
 
         logger.info('API: List retrieved', {
-            listTitle: title,
+            listId,
             itemCount: list.items.length,
             listType: list.listType,
         });
 
         c.header('Cache-Control', 'no-store');
+
         return c.json(
             {
                 listType: list.listType,
@@ -119,7 +130,7 @@ export const getList = async (c: Context<HonoVars>) => {
             200
         );
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to retrieve list items', { listTitle: title });
+        return failWith(error, logger, 'API: Failed to retrieve list items', { listId });
     }
 };
 
@@ -133,12 +144,14 @@ export const getLists = async (c: Context<HonoVars>) => {
             authenticatedUserId: authenticatedUser.id,
             requestedUserId: userId,
         });
+
         return c.json({ error: 'Forbidden' }, 403);
     }
 
     try {
         const lists = await getListService().getListsForUser(userId);
         logger.info('User accessed their lists', { userId, listCount: lists.length });
+
         return c.json(lists, 200);
     } catch (error: unknown) {
         return failWith(error, logger, 'Failed to get lists for user', { userId });
@@ -153,6 +166,7 @@ export const addList = async (c: Context<HonoVars>) => {
         listType?: ListType;
         id?: string;
     }>();
+
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
@@ -163,7 +177,6 @@ export const addList = async (c: Context<HonoVars>) => {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
             listId: list.id,
-            listTitle: title,
             listType: list.listType,
         });
 
@@ -172,13 +185,14 @@ export const addList = async (c: Context<HonoVars>) => {
         return failWith(error, logger, 'API: Failed to create list', {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
-            listTitle: title,
+            listId: id,
         });
     }
 };
 
 export const addItem = async (c: Context<HonoVars>) => {
     const title = c.req.param('title');
+
     const { itemName, dateAdded, quantity, unit, id } = await c.req.json<{
         itemName: string;
         dateAdded: Date;
@@ -186,18 +200,19 @@ export const addItem = async (c: Context<HonoVars>) => {
         unit?: string;
         id?: string;
     }>();
+
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const item = await getListService().addItem(title, itemName, dateAdded, quantity, unit, authenticatedUser, id);
 
         logger.info('API: Item added to list', {
-            listTitle: title,
-            itemName,
+            listId,
             itemId: item.id,
             quantity,
             unit,
@@ -205,33 +220,38 @@ export const addItem = async (c: Context<HonoVars>) => {
 
         return c.json(item, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to add item to list', { listTitle: title, itemName });
+        return failWith(error, logger, 'API: Failed to add item to list', { listId });
     }
 };
 
 export const updateItem = async (c: Context<HonoVars>) => {
     const title = c.req.param('title');
     const itemId = c.req.param('itemId');
+
     const requestBody = await c.req.json<{
         isSelected?: boolean;
         newItemName?: string;
         quantity?: number;
         unit?: string;
     }>();
+
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const operation = resolveItemOperation(requestBody);
+
         if (!operation) {
             logger.warn('API: Invalid item update request', {
-                listTitle: title,
+                listId,
                 itemId,
-                providedFields: requestBody,
+                providedFields: Object.keys(requestBody),
             });
+
             return c.json(
                 { error: 'Either isSelected (boolean), newItemName (string), or quantity/unit must be provided' },
                 400
@@ -240,13 +260,16 @@ export const updateItem = async (c: Context<HonoVars>) => {
 
         const result = await operation.execute(getListService(), title, itemId);
         logger.info(`API: Item ${operation.type} updated`, {
-            listTitle: title,
+            listId,
             itemId,
-            ...requestBody,
+            isSelected: requestBody.isSelected,
+            quantity: requestBody.quantity,
+            unit: requestBody.unit,
         });
+
         return c.json(result, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to update item', { listTitle: title, itemId });
+        return failWith(error, logger, 'API: Failed to update item', { listId, itemId });
     }
 };
 
@@ -256,21 +279,22 @@ export const deleteItem = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const list = await getListService().deleteItem(title, itemId);
 
         logger.info('API: Item deleted from list', {
-            listTitle: title,
+            listId,
             itemId,
             remainingItemCount: list.items.length,
         });
 
         return c.json(list, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to delete item', { listTitle: title, itemId });
+        return failWith(error, logger, 'API: Failed to delete item', { listId, itemId });
     }
 };
 
@@ -279,27 +303,29 @@ export const deleteList = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const list = await getListService().getList(title);
 
         if (!getAuthorizationService().isListOwner(list, authenticatedUser.id)) {
             logger.warn('Non-owner attempted to delete list', {
                 authenticatedUserId: authenticatedUser.id,
-                listTitle: title,
+                listId,
             });
+
             return c.json({ error: 'Only the list owner can delete this list' }, 403);
         }
 
         const result = await getListService().deleteList(title);
 
-        logger.info('API: List deleted', { listTitle: title });
+        logger.info('API: List deleted', { listId });
 
         return c.json(result, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to delete list', { listTitle: title });
+        return failWith(error, logger, 'API: Failed to delete list', { listId });
     }
 };
 
@@ -309,17 +335,18 @@ export const updateList = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const result = await getListService().updateListTitle(title, newTitle);
 
-        logger.info('API: List title updated', { oldTitle: title, newTitle });
+        logger.info('API: List title updated', { listId });
 
         return c.json(result, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to update list title', { oldTitle: title, newTitle });
+        return failWith(error, logger, 'API: Failed to update list title', { listId });
     }
 };
 
@@ -328,20 +355,21 @@ export const clearList = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const list = await getListService().clearList(title);
 
         logger.info('API: List cleared', {
-            listTitle: title,
+            listId,
             clearedItemCount: list.items.length,
         });
 
         return c.json(list, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to clear list', { listTitle: title });
+        return failWith(error, logger, 'API: Failed to clear list', { listId });
     }
 };
 
@@ -350,20 +378,21 @@ export const deleteSelected = async (c: Context<HonoVars>) => {
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    try {
-        const denied = await ensureListAccess(c, title, authenticatedUser, logger);
-        if (denied) return denied;
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
 
+    if (denied) return denied;
+
+    try {
         const list = await getListService().clearSelectedItems(title);
 
         logger.info('API: Selected items cleared from list', {
-            listTitle: title,
+            listId,
             remainingItemCount: list.items.length,
         });
 
         return c.json(list, 200);
     } catch (error: unknown) {
-        return failWith(error, logger, 'API: Failed to clear selected items', { listTitle: title });
+        return failWith(error, logger, 'API: Failed to clear selected items', { listId });
     }
 };
 
@@ -373,7 +402,8 @@ export const addUserToList = async (c: Context<HonoVars>) => {
     const authenticatedUser = c.get('user');
     const logger = getLogger();
 
-    const denied = await ensureListAccess(c, title, authenticatedUser, logger);
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
+
     if (denied) return denied;
 
     try {
@@ -382,7 +412,7 @@ export const addUserToList = async (c: Context<HonoVars>) => {
         logger.info('API: User added to list', {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
-            listTitle: title,
+            listId,
             addedUser: friendId,
         });
 
@@ -395,9 +425,9 @@ export const addUserToList = async (c: Context<HonoVars>) => {
         logger.error('API: Failed to add user to list', {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
-            listTitle: title,
+            listId,
             addedUser: friendId,
-            error: errorMessage,
+            ...logErrorFields(error),
             status,
         });
 
@@ -411,7 +441,8 @@ export const removeUserFromList = async (c: Context<HonoVars>) => {
     const authenticatedUser = c.get('user');
     const logger = getLogger();
 
-    const denied = await ensureListAccess(c, title, authenticatedUser, logger);
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
+
     if (denied) return denied;
 
     try {
@@ -420,7 +451,7 @@ export const removeUserFromList = async (c: Context<HonoVars>) => {
         logger.info('API: User removed from list', {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
-            listTitle: title,
+            listId,
             removedUserId: userId,
         });
 
@@ -433,9 +464,9 @@ export const removeUserFromList = async (c: Context<HonoVars>) => {
         logger.error('API: Failed to remove user from list', {
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
-            listTitle: title,
+            listId,
             removedUserId: userId,
-            error: errorMessage,
+            ...logErrorFields(error),
             status,
         });
 
@@ -445,20 +476,23 @@ export const removeUserFromList = async (c: Context<HonoVars>) => {
 
 export const addItems = async (c: Context<HonoVars>) => {
     const title = c.req.param('title');
+
     const { items } = await c.req.json<{
         items: Array<{ itemName: string; quantity?: number; unit?: string; dateAdded: Date }>;
     }>();
+
     const logger = getLogger();
     const authenticatedUser = c.get('user');
 
-    const denied = await ensureListAccess(c, title, authenticatedUser, logger);
+    const { denied, listId } = await ensureListAccess(c, title, authenticatedUser, logger);
+
     if (denied) return denied;
 
     try {
         const result = await getListService().addItems(title, items, authenticatedUser.id, authenticatedUser);
 
         logger.info('API: Items bulk added to list', {
-            listTitle: title,
+            listId,
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
             addedCount: result.added,
@@ -468,7 +502,7 @@ export const addItems = async (c: Context<HonoVars>) => {
         return c.json(result, 200);
     } catch (error: unknown) {
         return failWith(error, logger, 'API: Failed to add items to list', {
-            listTitle: title,
+            listId,
             userId: authenticatedUser.id,
             username: authenticatedUser.username,
         });

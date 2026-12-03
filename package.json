@@ -1,6 +1,6 @@
 {
   "name": "tandra",
-  "version": "2.8.0",
+  "version": "2.12.1",
   "private": true,
   "repository": "https://github.com/igor-siergiej/tandra",
   "author": "Igor Siergiej <igorsiergiej@gmail.com>",
@@ -11,11 +11,12 @@
     "discover:ingest": "dotenv -e .env -- bun run --filter @tandra/api ingest",
     "discover:validate": "dotenv -e .env -- bun run --filter @tandra/api validate-library",
     "auth:reset-password": "dotenv -e .env -- bun packages/api/scripts/auth/reset-password.ts",
+    "import:compare": "RECIPE_IMPORT_LLM_FIRST=true dotenv -e .env -- bun packages/api/scripts/compare-recipe-import.ts",
     "start": "bun run start:web & bun run start:api",
     "dev:local": "scripts/dev-local.sh",
-    "lint": "biome check .",
-    "lint:fix": "biome check --fix --unsafe .",
-    "format": "biome format --write .",
+    "lint": "vp check",
+    "lint:fix": "vp check --fix",
+    "format": "vp fmt",
     "typecheck": "bun scripts/typecheck.js",
     "typecheck:update": "bun scripts/typecheck.js --update",
     "check:release-notes": "bun scripts/check-release-notes.js",
@@ -29,18 +30,17 @@
     "tsc:e2e": "tsc --noEmit -p e2e/tsconfig.json",
     "load:local": "scripts/load/run-local.sh",
     "audit": "fallow-audit",
-    "prepare": "husky"
+    "prepare": "vp config --no-agent",
+    "check": "vp check"
   },
   "workspaces": [
     "packages/*"
   ],
   "devDependencies": {
-    "@biomejs/biome": "2.2.5",
     "@commitlint/cli": "^20.1.0",
     "@commitlint/config-conventional": "^20.0.0",
-    "@imapps/biome-config": "0.5.1",
-    "@imapps/dev-scripts": "0.1.0",
-    "@playwright/test": "^1.60.0",
+    "@imapps/dev-scripts": "9.1.0",
+    "@playwright/test": "1.65.0",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/commit-analyzer": "^13.0.0",
     "@semantic-release/exec": "^7.1.0",
@@ -51,17 +51,22 @@
     "@types/node": "^25.8.0",
     "dotenv": "^16",
     "dotenv-cli": "^10.0.0",
-    "husky": "^9.1.7",
-    "lint-staged": "^16.1.5",
     "mongodb": "^7.2.0",
     "semantic-release": "^24.2.0",
-    "typescript": "^5.9.2"
+    "typescript": "^7.0.2",
+    "@imapps/oxc-config": "9.1.0",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
   },
-  "packageManager": "bun@1.4.2",
-  "lint-staged": {
-    "*.{ts,tsx,json}": "biome check --fix --unsafe"
-  },
+  "packageManager": "bun@1.4.4",
   "patchedDependencies": {
-    "playwright-core@1.60.0": "patches/playwright-core@1.60.0.patch"
+    "playwright-core@1.65.0": "patches/playwright-core@1.65.0.patch"
+  },
+  "overrides": {
+    "vite": "catalog:"
+  },
+  "catalog": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
+    "vite-plus": "1.6.0"
   }
 }

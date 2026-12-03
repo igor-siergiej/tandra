@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'bun:test';
-import type { Friendship, PairingCode } from '@tandra/types';
+
+import type { Friendship, PairingCode, User } from '@tandra/types';
+
 import { FriendService } from './index';
 
 class MockRepo {
     codes = new Map<string, PairingCode>();
     friendships: Friendship[] = [];
+    users: User[] = [
+        { id: 'u1', username: 'alice' },
+        { id: 'u2', username: 'bob' },
+    ];
     async insertCode(c: PairingCode) {
         this.codes.set(c.code, c);
     }
@@ -13,16 +19,20 @@ class MockRepo {
     }
     async markCodeUsed(code: string, usedAt: Date) {
         const c = this.codes.get(code);
+
         if (c) c.usedAt = usedAt;
     }
     async insertFriendship(f: Friendship) {
         this.friendships.push(f);
     }
-    async findByUserId(userId: string) {
-        return this.friendships.filter((f) => f.userIds.includes(userId));
+    async findFriends(userId: string) {
+        const ids = this.friendships.filter((f) => f.userIds.includes(userId)).flatMap((f) => f.userIds);
+
+        return this.users.filter((user) => user.id !== userId && ids.includes(user.id));
     }
     async findPair(a: string, b: string) {
         const key = [a, b].sort();
+
         return this.friendships.find((f) => f.userIds[0] === key[0] && f.userIds[1] === key[1]) ?? null;
     }
     async deletePair(a: string, b: string) {
@@ -35,6 +45,7 @@ class MockIds {
     private n = 0;
     generate() {
         this.n += 1;
+
         return `id-${this.n}`;
     }
 }
@@ -70,7 +81,9 @@ describe('FriendService.redeem', () => {
             expiresAt: new Date(Date.now() + 60_000),
             ...over,
         };
+
         repo.codes.set(c.code, c);
+
         return c;
     };
 
@@ -141,6 +154,15 @@ describe('FriendService.listFriends / unfriend / areFriends / friendIdsOf', () =
         expect(await svcWith(repo).listFriends('u2')).toEqual([{ id: 'u1', username: 'alice' }]);
     });
 
+    it('does not use cached usernames or return an account that no longer exists', async () => {
+        const repo = new MockRepo();
+        seedFriendship(repo);
+        repo.users = [{ id: 'u2', username: 'canonical-name' }];
+        expect(await svcWith(repo).listFriends('u1')).toEqual([{ id: 'u2', username: 'canonical-name' }]);
+        repo.users = [];
+        expect(await svcWith(repo).listFriends('u1')).toEqual([]);
+    });
+
     it('areFriends / friendIdsOf reflect the graph', async () => {
         const repo = new MockRepo();
         seedFriendship(repo);
@@ -162,6 +184,7 @@ describe('FriendService.listFriends / unfriend / areFriends / friendIdsOf', () =
         const lists = new MockItemRepo();
         const recipes = new MockItemRepo();
         const todos = new MockItemRepo();
+
         const svc = new FriendService(
             repo as never,
             new MockIds() as never,
@@ -170,7 +193,9 @@ describe('FriendService.listFriends / unfriend / areFriends / friendIdsOf', () =
             recipes as never,
             todos as never
         );
+
         await svc.unfriend('u1', 'u2');
+
         for (const r of [lists, recipes, todos]) {
             expect(r.calls).toEqual(
                 expect.arrayContaining([
@@ -179,6 +204,7 @@ describe('FriendService.listFriends / unfriend / areFriends / friendIdsOf', () =
                 ])
             );
         }
+
         expect(repo.friendships).toHaveLength(0);
     });
 
@@ -187,15 +213,18 @@ describe('FriendService.listFriends / unfriend / areFriends / friendIdsOf', () =
         seedFriendship(repo);
         const started: string[] = [];
         let release: () => void = () => {};
+
         const gate = new Promise<void>((resolve) => {
             release = resolve;
         });
+
         const slowRepo = (name: string) => ({
             removeMemberFromAll: async (memberId: string) => {
                 started.push(`${name}:${memberId}`);
                 await gate;
             },
         });
+
         const svc = new FriendService(
             repo as never,
             new MockIds() as never,

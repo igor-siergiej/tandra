@@ -2,14 +2,13 @@ import type { Logger } from '@imapps/api-utils';
 import type { ItemCategory } from '@tandra/types';
 
 import type { ItemCategoryRepository } from '../ItemCategoryRepository';
+import { logErrorFields } from '../logError';
 
 export interface ItemClassifier {
     classify(name: string): Promise<ItemCategory>;
 }
 
 const normaliseItemName = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, ' ');
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Classifies a shopping item name into an aisle, remembering the answer so each name is classified once ever. */
 export class ItemCategoryService {
@@ -24,20 +23,21 @@ export class ItemCategoryService {
     // fallow-ignore-next-line unused-class-member
     async categorise(name: string): Promise<ItemCategory | null> {
         const key = normaliseItemName(name);
+
         if (!key) return null;
 
         try {
             const cached = await this.repo.get(key);
+
             if (cached) return cached;
 
             const category = await this.classifier.classify(key);
             await this.repo.set(key, category);
+
             return category;
         } catch (error) {
-            this.logger?.warn('Item categorisation failed, leaving uncategorised', {
-                itemName: key,
-                error: errorMessage(error),
-            });
+            this.logger?.warn('Item categorisation failed, leaving uncategorised', logErrorFields(error));
+
             return null;
         }
     }

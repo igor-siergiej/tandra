@@ -8,6 +8,7 @@ import {
     createMealPlanBody,
     createRecipeBody,
     createTodoBody,
+    deleteAccountBody,
     friendIdBody,
     importRecipeBody,
     parseSpokenItemsBody,
@@ -28,9 +29,12 @@ import {
 import type { Context, Next } from 'hono';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+
 import { aiFeaturesFromEnv, authFeaturesFromEnv } from '../config';
 import { dependencyContainer } from '../dependencies';
 import { DependencyToken } from '../dependencies/types';
+import { deleteAccount } from '../interfaces/AccountHandlers';
+import { exportMyData } from '../interfaces/DataExportHandlers';
 import { createDiscoveryHandlers } from '../interfaces/DiscoveryHandlers';
 import { generateFriendCode, getFriends, redeemFriendCode, removeFriend } from '../interfaces/FriendHandlers';
 import { getImage } from '../interfaces/ImageHandlers';
@@ -112,11 +116,13 @@ export const createRoutes = (): Hono<Vars> => {
     router.get('/api/lists/user/:userId', authenticate, getLists);
     const hub = dependencyContainer.resolve(DependencyToken.ListRealtimeHub);
     const listService = dependencyContainer.resolve(DependencyToken.ListService);
+
     const { issueListSocketTicket, connectListSocket } = createRealtimeHandlers({
         hub,
         tickets: dependencyContainer.resolve(DependencyToken.WsTicketStore),
         getList: (listTitle) => listService.getList(listTitle),
     });
+
     const resolveListId = async (listRef: string): Promise<string | undefined> => {
         try {
             return (await dependencyContainer.resolve(DependencyToken.ListService).getList(listRef)).id;
@@ -124,7 +130,9 @@ export const createRoutes = (): Hono<Vars> => {
             return undefined;
         }
     };
+
     const changed = notifyListChanged(hub, resolveListId);
+
     const removedMember = notifyListChanged(hub, resolveListId, (c, listId) =>
         hub.kick(listId, c.req.param('userId') ?? '')
     );
@@ -153,9 +161,11 @@ export const createRoutes = (): Hono<Vars> => {
 
     const conditionalImageAuth = async (c: Context<Vars>, next: Next) => {
         const name = c.req.param('name');
+
         if (name.startsWith('recipe-upload/') || name.startsWith('discovery-image/')) {
             return authenticate(c, next);
         }
+
         // Cached item images stay public; a session, when present, identifies who is paying for
         // a generation (ImageService refuses to generate without one).
         return optionalAuthenticate(c, next);
@@ -200,6 +210,7 @@ export const createRoutes = (): Hono<Vars> => {
         },
         dependencyContainer.resolve(DependencyToken.Logger)
     );
+
     router.get('/api/discover/recipes', authenticate, discovery.searchRecipes);
     router.get('/api/discover/recipes/:id/similar', authenticate, discovery.getSimilarRecipes);
     router.get('/api/discover/recipes/:id', authenticate, discovery.getRecipe);
@@ -229,6 +240,7 @@ export const createRoutes = (): Hono<Vars> => {
         { discovery: dependencyContainer.resolve(DependencyToken.DiscoveryService) },
         dependencyContainer.resolve(DependencyToken.Logger)
     );
+
     router.get('/api/public/discover/recipes', publicDiscoverCors, publicDiscovery.list);
     router.get('/api/public/discover/recipes/:slug', publicDiscoverCors, publicDiscovery.bySlug);
 
@@ -238,6 +250,7 @@ export const createRoutes = (): Hono<Vars> => {
         dependencyContainer.resolve(DependencyToken.ListInviteService),
         dependencyContainer.resolve(DependencyToken.Logger)
     );
+
     router.post('/api/lists/:title/invites', authenticate, listInvites.issue);
     router.get('/api/lists/invites', authenticate, listInvites.listMine);
     router.get('/api/lists/invites/:token', listInvites.preview);
@@ -270,9 +283,13 @@ export const createRoutes = (): Hono<Vars> => {
     router.get('/api/friends', authenticate, getFriends);
     router.delete('/api/friends/:friendId', authenticate, removeFriend);
 
+    router.get('/api/export', authenticate, exportMyData);
+
     router.get('/api/push/vapid-public-key', getVapidPublicKey);
     router.post('/api/push/subscribe', authenticate, validateJson(pushSubscribeBody), subscribe);
     router.delete('/api/push/subscribe', authenticate, validateJson(pushUnsubscribeBody), unsubscribe);
+
+    router.delete('/api/account', authenticate, validateJson(deleteAccountBody), deleteAccount);
 
     return router;
 };

@@ -63,10 +63,24 @@ export class MongoListRepository implements ListRepository {
             { $set: { 'items.$[item].category': category }, $inc: { revision: 1 } },
             { arrayFilters: [{ 'item.id': itemId, 'item.category': { $exists: false } }] }
         );
+
         return result.modifiedCount === 1;
     }
 
     async removeMemberFromAll(memberId: string, ownerId: string): Promise<void> {
         await this.collection().updateMany({ ownerId }, { $pull: { users: { id: memberId } }, $inc: { revision: 1 } });
+    }
+
+    async deleteOwnedBy(userId: string): Promise<void> {
+        await this.collection().deleteMany({
+            $or: [{ ownerId: userId }, { ownerId: { $exists: false }, 'users.id': userId, users: { $size: 1 } }],
+        });
+    }
+
+    async removeMemberEverywhere(memberId: string): Promise<void> {
+        await this.collection().updateMany(
+            { 'users.id': memberId },
+            { $pull: { users: { id: memberId } }, $inc: { revision: 1 } }
+        );
     }
 }

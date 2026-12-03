@@ -1,3 +1,38 @@
+## [2.12.1](https://github.com/igor-siergiej/tandra/compare/v2.12.0...v2.12.1) (2026-11-25)
+
+
+### Bug Fixes
+
+* **api:** keep list titles, item names and recipe text out of log lines ([#325](https://github.com/igor-siergiej/tandra/issues/325)) ([0718bd4](https://github.com/igor-siergiej/tandra/commit/0718bd4397ae4f2f5227e50193a8f5dda63352e1))
+
+# [2.12.0](https://github.com/igor-siergiej/tandra/compare/v2.11.0...v2.12.0) (2026-11-21)
+
+
+### Features
+
+* **account:** delete my account with a full data cascade ([#323](https://github.com/igor-siergiej/tandra/issues/323)) ([7d583d0](https://github.com/igor-siergiej/tandra/commit/7d583d09d87861a2f7accc8d0f4d0fd292e60d1c))
+
+# [2.11.0](https://github.com/igor-siergiej/tandra/compare/v2.10.0...v2.11.0) (2026-11-21)
+
+
+### Features
+
+* **web:** Settings analytics controls and first-run recordings prompt ([#324](https://github.com/igor-siergiej/tandra/issues/324)) ([b801e0d](https://github.com/igor-siergiej/tandra/commit/b801e0d573b53dcae4f930165a94c35102351dc6))
+
+# [2.10.0](https://github.com/igor-siergiej/tandra/compare/v2.9.0...v2.10.0) (2026-11-20)
+
+
+### Features
+
+* **api:** call Gemini directly with native structured output ([#322](https://github.com/igor-siergiej/tandra/issues/322)) ([9a0cc8a](https://github.com/igor-siergiej/tandra/commit/9a0cc8a1508de4e0f322e7198fd730ba9df32f57)), closes [#76](https://github.com/igor-siergiej/tandra/issues/76)
+
+# [2.9.0](https://github.com/igor-siergiej/tandra/compare/v2.8.0...v2.9.0) (2026-11-19)
+
+
+### Features
+
+* **export:** Settings → Account "Export my data" downloads everything as one JSON file ([#321](https://github.com/igor-siergiej/tandra/issues/321)) ([5108722](https://github.com/igor-siergiej/tandra/commit/51087224cc72a9df1ae74732d3aa2d56508b56ea))
+
 # [2.8.0](https://github.com/igor-siergiej/tandra/compare/v2.7.0...v2.8.0) (2026-10-24)
 
 

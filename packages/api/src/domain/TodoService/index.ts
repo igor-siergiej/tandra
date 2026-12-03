@@ -29,9 +29,11 @@ const EDITABLE_FIELDS = ['title', 'done', 'dueDate', 'time', 'labelId', 'recurre
 
 const pickEditable = (input: UpdateTodoInput): UpdateTodoInput => {
     const picked: Record<string, unknown> = {};
+
     for (const field of EDITABLE_FIELDS) {
         if (input[field] !== undefined) picked[field] = input[field];
     }
+
     return picked as UpdateTodoInput;
 };
 
@@ -64,28 +66,38 @@ export class TodoService {
 
     private async getOwned(todoId: string, ownerId: string): Promise<Todo> {
         const todo = await this.repo.getById(todoId);
+
         if (!todo) throw notFound();
+
         if (todo.ownerId !== ownerId) throw forbidden();
+
         return todo;
     }
 
     /** Owner or a shared member may load the todo; used where shared todos are collaborative (edit/complete). */
     private async getOwnedOrMember(todoId: string, actorId: string): Promise<Todo> {
         const todo = await this.repo.getById(todoId);
+
         if (!todo) throw notFound();
+
         if (todo.ownerId !== actorId && !todo.users?.some((u) => u.id === actorId)) throw forbidden();
+
         return todo;
     }
 
     async createTodo(ownerId: string, rawInput: CreateTodoInput, actor?: User): Promise<Todo> {
         const input = normalizeDays(rawInput);
+
         if (input.id) {
             const existing = await this.repo.getById(input.id);
+
             if (existing && existing.ownerId === ownerId) {
                 return existing;
             }
         }
+
         const users = await resolveFriendMembers(this.friendService, ownerId, input.userIds);
+
         const todo: Todo = {
             id: input.id ?? this.idGenerator.generate(),
             ownerId,
@@ -98,11 +110,14 @@ export class TodoService {
             ...(input.recurrence !== undefined && { recurrence: input.recurrence, completedDates: [] }),
             ...(users.length > 0 && { users }),
         };
+
         await this.repo.insert(todo);
         this.logger?.info('Todo created', { todoId: todo.id, ownerId });
+
         if (actor && todo.users && todo.users.length > 0) {
             void this.notificationService?.notifyTodoShared(todo, actor);
         }
+
         return todo;
     }
 
@@ -114,7 +129,9 @@ export class TodoService {
         const owned = await this.repo.findByOwnerId(userId);
         const shared = await this.repo.findByMember(userId);
         const byId = new Map<string, Todo>();
+
         for (const t of [...owned, ...shared]) byId.set(t.id, t);
+
         return [...byId.values()];
     }
 
@@ -122,24 +139,33 @@ export class TodoService {
         const existing = await this.getOwnedOrMember(todoId, actorId);
         const normalized = normalizeDays(rawInput);
         const input: UpdateTodoInput = pickEditable(normalized);
+
         // Membership (sharing) is owner-only; a member editing content must not re-scope who it's shared with.
         // The owner may only share with current friends, and the stored names come from the friend list.
         if (existing.ownerId === actorId && Array.isArray(normalized.users)) {
+            if (!this.friendService && normalized.users.length > 0) {
+                throw Object.assign(new Error('Can only share with friends'), { status: 403 });
+            }
+
             input.users = await resolveFriendMembers(
                 this.friendService,
-                actorId,
-                normalized.users.map((u) => u.id)
+                existing.ownerId,
+                normalized.users.map((user) => user.id)
             );
         }
+
         const merged: Todo = { ...existing, ...input };
+
         for (const field of normalized.clear ?? []) {
             if (CLEARABLE_FIELDS.includes(field)) delete merged[field];
         }
-        const updated = await this.repo.update(todoId, merged);
+
+        const updated = await this.repo.update(todoId, merged, existing);
 
         if (actor && input.users) {
             const previousIds = new Set((existing.users ?? []).map((u) => u.id));
             const newlyAdded = input.users.filter((u) => !previousIds.has(u.id));
+
             if (newlyAdded.length > 0) {
                 void this.notificationService?.notifyTodoShared({ ...updated, users: newlyAdded }, actor);
             }
@@ -159,6 +185,7 @@ export class TodoService {
         if (todo.recurrence && date) {
             const current = todo.completedDates ?? [];
             const completedDates = current.includes(date) ? current.filter((d) => d !== date) : [...current, date];
+
             return this.repo.update(todoId, { ...todo, completedDates });
         }
 
