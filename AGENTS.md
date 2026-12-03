@@ -30,7 +30,7 @@ tandra/
 ├── vite.config.ts    # Vite+ lint (Oxlint), format (Oxfmt) and staged-file config
 ├── .vite-hooks/      # Git hooks installed by `vp config`
 ├── commitlint.config.js  # Conventional commit rules
-├── .releaserc.json   # Semantic-release config (auto changelog & versioning)
+├── release.config.mjs # Semantic-release config via @imapps/release-config
 ├── package.json      # Root workspace configuration
 └── bun.lock          # Dependencies lockfile
 ```
