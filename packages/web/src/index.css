@@ -3,7 +3,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './styles/mobile-keyboard.css';
-@plugin "tailwindcss-animate";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -60,7 +60,7 @@ export type HostLookup = (hostname: string) => Promise<Array<{ address: string }
 const defaultLookup: HostLookup = (hostname) => lookup(hostname, { all: true });
 
 // One linear validate/fetch flow; splitting it would scatter the single SSRF decision.
-// fallow-ignore-next-line complexity, unused-export
+// fallow-ignore-next-line complexity
 export const assertPublicUrl = async (rawUrl: string, resolveHost: HostLookup = defaultLookup): Promise<void> => {
     let parsed: URL;
 
