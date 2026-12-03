@@ -112,6 +112,7 @@ export const receiveLogs = async (c: Context) => {
     }
 
     try {
+        // The client's context goes first so it can never overwrite what the server records about the request.
         const logContext = {
             ...allowedContext(log.context),
             source: 'frontend',
