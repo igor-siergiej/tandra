@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "1.7.12",
-    "@imapps/api-utils": "9.3.0",
+    "@imapps/api-utils": "9.4.0",
     "@opensearch-project/opensearch": "^3.9.0",
     "@tandra/types": "workspace:*",
     "better-auth": "1.7.12",
