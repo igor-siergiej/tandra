@@ -1,5 +1,31 @@
 [
   {
+    "version": "2.12.2",
+    "date": "2026-12-03",
+    "notes": [
+      {
+        "type": "fix",
+        "text": "Sharing a todo now only offers your friends, and edits keep the original owner."
+      },
+      {
+        "type": "fix",
+        "text": "Notification sign-ups from your devices are checked more carefully."
+      },
+      {
+        "type": "fix",
+        "text": "Your display name now always matches your username, apart from capitals."
+      },
+      {
+        "type": "fix",
+        "text": "Friend codes are harder to guess, and repeated wrong codes pause for a while."
+      },
+      {
+        "type": "fix",
+        "text": "Stricter request handling behind the scenes; the app works as before."
+      }
+    ]
+  },
+  {
     "version": "2.12.1",
     "date": "2026-11-25",
     "notes": [

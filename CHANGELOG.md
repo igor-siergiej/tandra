@@ -1,3 +1,10 @@
+## [2.12.2](https://github.com/igor-siergiej/tandra/compare/v2.12.1...v2.12.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **api:** harden input handling across todos, push, auth and middleware ([#309](https://github.com/igor-siergiej/tandra/issues/309)) ([5d8d373](https://github.com/igor-siergiej/tandra/commit/5d8d3735d13bd517994c98d5abc05c838ab74614))
+
 ## [2.12.1](https://github.com/igor-siergiej/tandra/compare/v2.12.0...v2.12.1) (2026-11-25)
 
 
