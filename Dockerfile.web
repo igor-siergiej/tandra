@@ -18,7 +18,7 @@ COPY . .
 
 RUN APP_VERSION="$APP_VERSION" bun run --filter @tandra/web build
 
-FROM nginx:alpine
+FROM nginx:1.29-alpine
 
 # Single source of truth: the same nginx.conf checked in for the dev-mirror
 # and the e2e specs (packages/web/nginx.conf). Avoids the old heredoc
