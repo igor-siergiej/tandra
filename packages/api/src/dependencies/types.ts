@@ -54,10 +54,10 @@ import type { RecipeEstimator, WikibooksSource } from '../domain/WikibooksIngest
 import type { WsTicketStore } from '../domain/WsTicketStore';
 import type { Auth } from '../infrastructure/BetterAuth';
 import type { CachedIngredientSubstituter } from '../infrastructure/CachedIngredientSubstituter';
-import type { FalItemTextParser } from '../infrastructure/FalItemTextParser';
-import type { FalLlmClient } from '../infrastructure/FalLlmClient';
-import type { FalRecipeTagger } from '../infrastructure/FalRecipeTagger';
+import type { LlmItemTextParser } from '../infrastructure/LlmItemTextParser';
+import type { LlmRecipeTagger } from '../infrastructure/LlmRecipeTagger';
 import type { ItemCategoryDoc } from '../infrastructure/MongoItemCategoryRepository';
+import type { OpenRouterLlmClient } from '../infrastructure/OpenRouterLlmClient';
 import type { WebPushSender } from '../infrastructure/WebPushSender';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
@@ -95,7 +95,7 @@ export enum DependencyToken {
     RecipeImageService = 'RecipeImageService',
     PageFetcher = 'PageFetcher',
     ImageFetcher = 'ImageFetcher',
-    FalLlmClient = 'FalLlmClient',
+    LlmClient = 'LlmClient',
     RecipeTagger = 'RecipeTagger',
     RecipeTextExtractor = 'RecipeTextExtractor',
     RecipeParser = 'RecipeParser',
@@ -157,14 +157,14 @@ export type Dependencies = {
     [DependencyToken.RecipeImageService]: RecipeImageService;
     [DependencyToken.PageFetcher]: PageFetcher;
     [DependencyToken.ImageFetcher]: ImageFetcher;
-    [DependencyToken.FalLlmClient]: FalLlmClient;
-    [DependencyToken.RecipeTagger]: FalRecipeTagger;
+    [DependencyToken.LlmClient]: OpenRouterLlmClient;
+    [DependencyToken.RecipeTagger]: LlmRecipeTagger;
     [DependencyToken.RecipeTextExtractor]: RecipeTextExtractor;
     [DependencyToken.RecipeParser]: RecipeParser;
     [DependencyToken.IngredientSubstituter]: CachedIngredientSubstituter;
     [DependencyToken.MealPlanRepository]: MealPlanRepository;
     [DependencyToken.MealPlanService]: MealPlanService;
-    [DependencyToken.ItemTextParser]: FalItemTextParser;
+    [DependencyToken.ItemTextParser]: LlmItemTextParser;
     [DependencyToken.ItemCategoryRepository]: ItemCategoryRepository;
     [DependencyToken.ItemCategoryService]: ItemCategoryService;
     [DependencyToken.RecipeImportService]: RecipeImportService;

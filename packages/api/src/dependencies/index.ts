@@ -35,17 +35,15 @@ import { createAuth, createCredentialsEraser } from '../infrastructure/BetterAut
 import { BucketEraser } from '../infrastructure/BucketEraser';
 import { BucketStore } from '../infrastructure/BucketStore';
 import { CachedIngredientSubstituter } from '../infrastructure/CachedIngredientSubstituter';
-import { FalImageGenerator } from '../infrastructure/FalImageGenerator';
-import { FalIngredientSubstituter } from '../infrastructure/FalIngredientSubstituter';
-import { FalItemCategoriser } from '../infrastructure/FalItemCategoriser';
-import { FalItemTextParser } from '../infrastructure/FalItemTextParser';
-import { FalLlmClient } from '../infrastructure/FalLlmClient';
-import { FalRecipeEstimator } from '../infrastructure/FalRecipeEstimator';
-import { FalRecipeExtractor } from '../infrastructure/FalRecipeExtractor';
-import { FalRecipeParser } from '../infrastructure/FalRecipeParser';
-import { FalRecipeTagger } from '../infrastructure/FalRecipeTagger';
 import { HttpImageFetcher } from '../infrastructure/HttpImageFetcher';
 import { HttpPageFetcher } from '../infrastructure/HttpPageFetcher';
+import { LlmIngredientSubstituter } from '../infrastructure/LlmIngredientSubstituter';
+import { LlmItemCategoriser } from '../infrastructure/LlmItemCategoriser';
+import { LlmItemTextParser } from '../infrastructure/LlmItemTextParser';
+import { LlmRecipeEstimator } from '../infrastructure/LlmRecipeEstimator';
+import { LlmRecipeExtractor } from '../infrastructure/LlmRecipeExtractor';
+import { LlmRecipeParser } from '../infrastructure/LlmRecipeParser';
+import { LlmRecipeTagger } from '../infrastructure/LlmRecipeTagger';
 import { MediaWikiCookbookSource } from '../infrastructure/MediaWikiCookbookSource';
 import { MongoDiscoveryPublicationRepository } from '../infrastructure/MongoDiscoveryPublicationRepository';
 import { MongoDiscoveryRecipeRepository } from '../infrastructure/MongoDiscoveryRecipeRepository';
@@ -59,6 +57,8 @@ import { MongoMealPlanRepository } from '../infrastructure/MongoMealPlanReposito
 import { MongoPushSubscriptionRepository } from '../infrastructure/MongoPushSubscriptionRepository';
 import { MongoRecipeRepository } from '../infrastructure/MongoRecipeRepository';
 import { MongoTodoRepository } from '../infrastructure/MongoTodoRepository';
+import { OpenRouterImageGenerator } from '../infrastructure/OpenRouterImageGenerator';
+import { OpenRouterLlmClient } from '../infrastructure/OpenRouterLlmClient';
 import { type OpenSearchApi, OpenSearchDiscoveryIndex } from '../infrastructure/OpenSearchDiscoveryIndex';
 import { UuidGenerator } from '../infrastructure/UuidGenerator';
 import { WebPushSender } from '../infrastructure/WebPushSender';
@@ -166,7 +166,7 @@ export const registerDepdendencies = () => {
 
     register(
         DependencyToken.ItemTextParser,
-        () => new FalItemTextParser(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+        () => new LlmItemTextParser(dependencyContainer.resolve(DependencyToken.LlmClient))
     );
 
     register(
@@ -179,7 +179,7 @@ export const registerDepdendencies = () => {
         () =>
             new ItemCategoryService(
                 dependencyContainer.resolve(DependencyToken.ItemCategoryRepository),
-                new FalItemCategoriser(dependencyContainer.resolve(DependencyToken.FalLlmClient)),
+                new LlmItemCategoriser(dependencyContainer.resolve(DependencyToken.LlmClient)),
                 dependencyContainer.resolve(DependencyToken.Logger)
             )
     );
@@ -322,9 +322,9 @@ export const registerDepdendencies = () => {
     register(
         DependencyToken.ImageGenerator,
         () =>
-            new FalImageGenerator(config.get('falKey') || '', {
-                model: config.get('falModel') || 'fal-ai/flux/schnell',
-                imageSize: 'square',
+            new OpenRouterImageGenerator(config.get('openRouterApiKey') || '', {
+                model: config.get('imageModel') || undefined,
+                resolution: '768',
                 outputFormat: 'png',
                 outputSize: 256,
             })
@@ -333,9 +333,9 @@ export const registerDepdendencies = () => {
     register(
         DependencyToken.RecipeImageGenerator,
         () =>
-            new FalImageGenerator(config.get('falKey') || '', {
-                model: config.get('falRecipeModel') || 'fal-ai/flux/schnell',
-                imageSize: 'square_hd',
+            new OpenRouterImageGenerator(config.get('openRouterApiKey') || '', {
+                model: config.get('recipeImageModel') || undefined,
+                resolution: '1K',
                 outputFormat: 'jpeg',
                 outputSize: 512,
             })
@@ -366,36 +366,37 @@ export const registerDepdendencies = () => {
 
     register(DependencyToken.ImageFetcher, () => new HttpImageFetcher());
 
-    register(DependencyToken.FalLlmClient, () => {
-        // Uses GEMINI_API_KEY unless a dedicated import key is set.
-        return new FalLlmClient(
-            config.get('recipeImportLlmApiKey') || config.get('geminiApiKey') || '',
-            dependencyContainer.resolve(DependencyToken.Logger),
-            { model: config.get('recipeImportLlmModel') || undefined }
-        );
-    });
+    register(
+        DependencyToken.LlmClient,
+        () =>
+            new OpenRouterLlmClient(
+                config.get('openRouterApiKey') || '',
+                dependencyContainer.resolve(DependencyToken.Logger),
+                { model: config.get('llmModel') || undefined }
+            )
+    );
 
     register(
         DependencyToken.RecipeTextExtractor,
-        () => new FalRecipeExtractor(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+        () => new LlmRecipeExtractor(dependencyContainer.resolve(DependencyToken.LlmClient))
     );
 
     register(
         DependencyToken.RecipeTagger,
-        () => new FalRecipeTagger(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+        () => new LlmRecipeTagger(dependencyContainer.resolve(DependencyToken.LlmClient))
     );
 
     register(
         DependencyToken.IngredientSubstituter,
         () =>
             new CachedIngredientSubstituter(
-                new FalIngredientSubstituter(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+                new LlmIngredientSubstituter(dependencyContainer.resolve(DependencyToken.LlmClient))
             )
     );
 
     register(
         DependencyToken.RecipeParser,
-        () => new FalRecipeParser(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+        () => new LlmRecipeParser(dependencyContainer.resolve(DependencyToken.LlmClient))
     );
 
     register(DependencyToken.RecipeImportService, () => {
@@ -530,7 +531,7 @@ export const registerDepdendencies = () => {
 
     register(
         DependencyToken.RecipeEstimator,
-        () => new FalRecipeEstimator(dependencyContainer.resolve(DependencyToken.FalLlmClient))
+        () => new LlmRecipeEstimator(dependencyContainer.resolve(DependencyToken.LlmClient))
     );
 
     register(

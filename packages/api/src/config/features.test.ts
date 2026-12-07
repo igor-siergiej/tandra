@@ -14,20 +14,20 @@ describe('aiFeaturesFromEnv', () => {
         });
     });
 
-    it('flips only image generation on when FAL_KEY is set: text AI runs on Gemini', () => {
-        const features = aiFeaturesFromEnv({ FAL_KEY: 'demo-key' } as NodeJS.ProcessEnv);
-        expect(features.imageGeneration).toBe(true);
-        expect(features.recipeImport).toBe(false);
-        expect(features.ingredientSubstitutes).toBe(false);
-        expect(features.recipeTagger).toBe(false);
+    it('turns every AI feature on when OPENROUTER_API_KEY is set', () => {
+        expect(aiFeaturesFromEnv({ OPENROUTER_API_KEY: 'demo-key' } as NodeJS.ProcessEnv)).toEqual({
+            imageGeneration: true,
+            recipeImport: true,
+            ingredientSubstitutes: true,
+            itemCategorisation: true,
+            itemParse: true,
+            recipeTagger: true,
+        });
     });
 
-    it('flips the LLM features on when only RECIPE_IMPORT_LLM_API_KEY is set', () => {
-        const features = aiFeaturesFromEnv({ RECIPE_IMPORT_LLM_API_KEY: 'demo-llm-key' } as NodeJS.ProcessEnv);
-        expect(features.imageGeneration).toBe(false);
-        expect(features.recipeImport).toBe(true);
-        expect(features.ingredientSubstitutes).toBe(true);
-        expect(features.recipeTagger).toBe(true);
+    it('ignores the retired FAL_KEY and GEMINI_API_KEY', () => {
+        const features = aiFeaturesFromEnv({ FAL_KEY: 'old', GEMINI_API_KEY: 'old' } as NodeJS.ProcessEnv);
+        expect(Object.values(features).every((on) => on === false)).toBe(true);
     });
 });
 

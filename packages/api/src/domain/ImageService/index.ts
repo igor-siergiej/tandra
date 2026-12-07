@@ -76,7 +76,7 @@ export class ImageService {
 
             this.logger?.info('Image generated using AI', {
                 contentType,
-                source: 'fal',
+                source: 'openrouter',
             });
 
             imagesServedTotal.inc({ source: 'fresh' });
@@ -107,11 +107,11 @@ export class ImageService {
             try {
                 result = await this.generator.generateImage(this.generatePrompt(name));
             } catch (genErr) {
-                imageGenerationFailuresTotal.inc({ provider: 'fal' });
+                imageGenerationFailuresTotal.inc({ provider: 'openrouter' });
                 throw genErr;
             }
 
-            imagesGeneratedTotal.inc({ provider: 'fal' });
+            imagesGeneratedTotal.inc({ provider: 'openrouter' });
 
             try {
                 await this.store.putObject(storageKey, result.buffer, { contentType: result.contentType });

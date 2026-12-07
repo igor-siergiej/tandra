@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'bun:test';
 
-import { FalItemTextParser } from './index';
+import { LlmItemTextParser } from './index';
 import { spokenItemsSchema } from './schema';
 
 describe('spokenItemsSchema', () => {
@@ -33,13 +33,13 @@ describe('spokenItemsSchema', () => {
     });
 });
 
-describe('FalItemTextParser', () => {
+describe('LlmItemTextParser', () => {
     it('sends the transcript and returns the parsed items', async () => {
         const client = {
             completeStructured: vi.fn().mockResolvedValue({ value: { items: [{ name: 'milk' }] } }),
         };
 
-        const items = await new FalItemTextParser(client as never).parse('some milk');
+        const items = await new LlmItemTextParser(client as never).parse('some milk');
 
         expect(items).toEqual([{ name: 'milk' }]);
         expect(client.completeStructured.mock.calls[0][0]).toMatchObject({

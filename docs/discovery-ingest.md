@@ -9,7 +9,7 @@ bun run discover:ingest -- --limit 25   # trial run: at most 25 new or changed p
 bun run discover:validate               # counts + required-field check over the stored library
 ```
 
-Needs `CONNECTION_URI`/`DATABASE_NAME`, `OPENSEARCH_URL` and `GEMINI_API_KEY` (tags and estimates). Exit code 0 = clean,
+Needs `CONNECTION_URI`/`DATABASE_NAME`, `OPENSEARCH_URL` and `OPENROUTER_API_KEY` (tags and estimates). Exit code 0 = clean,
 2 = some pages failed (re-run) or a removal was refused, 1 = bad configuration or validation failure.
 
 ## Licence
@@ -53,10 +53,10 @@ and `maxlag`, giving up after 4 attempts. A full load is about 8 listing request
 | `ingredients` | `*` lines of the `Ingredients` section, cleaned of wiki markup, parsed by `RuleIngredientStructurer` (the same structurer URL import uses) |
 | `instructions` | `#` lines of `Procedure` (or `Procedures`/`Directions`/`Instructions`/`Method`/`Preparation`); hand-numbered `1.` lines accepted |
 | `difficulty` | infobox `difficulty` (or `rating`): 1 → easy, 2-3 → medium, 4-5 → hard |
-| `tags` | infobox category cleaned (`Dessert_recipes` → `dessert`) plus `FalRecipeTagger` output |
+| `tags` | infobox category cleaned (`Dessert_recipes` → `dessert`) plus `LlmRecipeTagger` output |
 | `servings` | infobox `servings`: first number (the conservative end of a range) |
 | `prepTime`/`cookTime` | infobox `time`. `Prep:` and cooking-type labels are split; a single or `Total:` value goes to `cookTime`; a range counts at its upper end |
-| `estimated` | fields filled by `FalRecipeEstimator` because the source left them out |
+| `estimated` | fields filled by `LlmRecipeEstimator` because the source left them out |
 
 Estimation rules: with no time at all, both `prepTime` and `cookTime` are estimated; with a single total, `cookTime`
 is the source value and `prepTime` is left unset (estimating it would double count). The estimator is asked only for
@@ -90,17 +90,17 @@ file and a page with no picture all count as looked at, so they are not fetched 
 without rebuilding them: no LLM calls, no other field changes, `updatedAt` untouched (browse order does not shuffle). The
 run summary reports `covers`, `coversRefused` and `coversFailed`; exit code 2 means a rerun is needed.
 
-Needs the object store (`BUCKET_*`) as well as Mongo, OpenSearch and `GEMINI_API_KEY`.
+Needs the object store (`BUCKET_*`) as well as Mongo, OpenSearch and `OPENROUTER_API_KEY`.
 
 ## What is not ingested
 
 - Pages whose ingredients are a wikitable (the Baker's-percentage layout, ~90 pages) or that have no
   Ingredients/Procedure sections (index pages, templates, policy pages): skipped, counted in `skipped`.
-- Recipes whose infobox has no picture (about 80%), or whose picture is refused (below), have no cover. Generating a
-  fal.ai cover lazily on first view is still undecided; the ingest makes no fal image calls.
+- Recipes whose infobox has no picture (about 80%), or whose picture is refused (below), have no cover. Generating an
+  AI cover lazily on first view is still undecided; the ingest makes no image-generation calls.
 
 ## LLM cost
 
-Two small `gemini-3.5-flash-lite` calls per recipe at most (tag, plus estimate when a field is missing, about
+Two small `google/gemini-3.5-flash-lite` calls per recipe at most (tag, plus estimate when a field is missing, about
 two thirds of recipes), roughly 700 input and 100 output tokens each, so a full load is on the order of 6-7k calls and
 well under a few US dollars [INFERENCE from token counts, not a measured bill]. A refresh only pays for changed pages.

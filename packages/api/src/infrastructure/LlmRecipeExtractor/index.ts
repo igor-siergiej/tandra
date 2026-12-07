@@ -1,8 +1,8 @@
 import type { RecipeTextExtractor } from '../../domain/RecipeImportService/types';
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { extractedRecipeSchema } from './schema';
 
-export interface FalRecipeExtractorOptions {
+export interface LlmRecipeExtractorOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -19,13 +19,13 @@ interface ExtractedRecipe {
     instructions: string[];
 }
 
-export class FalRecipeExtractor implements RecipeTextExtractor {
+export class LlmRecipeExtractor implements RecipeTextExtractor {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalRecipeExtractorOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmRecipeExtractorOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

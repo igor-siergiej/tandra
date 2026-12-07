@@ -59,7 +59,7 @@ bun run test:e2e --grep "@smoke"  # smoke subset; safe to run against any deploy
   `git config --unset core.hooksPath && bun install` once so the `.vite-hooks` ones take over.
 - **Architecture** is documented in `AGENTS.md`. Read it before touching
   `domain/`, `infrastructure/`, or route handlers — clean architecture means
-  services depend on interfaces, not on MongoDB or FalLlmClient directly.
+  services depend on interfaces, not on MongoDB or OpenRouterLlmClient directly.
 - **Release notes** for user-visible changes use a `Release-Notes:` trailer at
   the end of the commit body and the PR body. See `AGENTS.md` for the format
   and what counts as user-visible.

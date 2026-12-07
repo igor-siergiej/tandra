@@ -1,8 +1,8 @@
 import type { ParsedRecipe, RecipeParser } from '../../domain/RecipeImportService/types';
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { parsedRecipeSchema } from './schema';
 
-export interface FalRecipeParserOptions {
+export interface LlmRecipeParserOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -17,13 +17,13 @@ const SYSTEM_PROMPT =
 
 const bad = (message: string): Error => Object.assign(new Error(message), { status: 502 });
 
-export class FalRecipeParser implements RecipeParser {
+export class LlmRecipeParser implements RecipeParser {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalRecipeParserOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmRecipeParserOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

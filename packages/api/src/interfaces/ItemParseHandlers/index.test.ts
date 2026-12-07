@@ -46,7 +46,7 @@ describe('parseSpokenItems', () => {
     });
 
     it('hides provider failures behind a generic error', async () => {
-        mockParser.parse.mockRejectedValue(Object.assign(new Error('fal.ai any-llm error: secret'), { status: 502 }));
+        mockParser.parse.mockRejectedValue(Object.assign(new Error('LLM error: secret'), { status: 502 }));
 
         await expect(parseSpokenItems(ctx({ transcript: 'milk' }))).rejects.toMatchObject({
             message: 'Could not understand that request',

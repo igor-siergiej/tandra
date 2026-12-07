@@ -52,7 +52,7 @@ Bun-workspace monorepo — `packages/web`, `packages/api`, `packages/types`
 - **api** — Hono on Bun (`Bun.serve`, entry `packages/api/src/index.ts`, no
   build step — the image runs `src` directly) on `:4001`, in a
   clean-architecture layout: `domain/` (services, entities), `infrastructure/`
-  (MongoDB repositories, object store, fal.ai clients, auth client, web push),
+  (MongoDB repositories, object store, OpenRouter clients, auth client, web push),
   `interfaces/` (HTTP handlers), `routes/`, `middleware/`, `dependencies/` (DI
   container). Prometheus metrics at `/api/metrics`, liveness at `/api/health`.
 - **data** — MongoDB (native driver) is the system of record. Images live in
@@ -76,33 +76,22 @@ Bun-workspace monorepo — `packages/web`, `packages/api`, `packages/types`
   daily scheduler in the api sends todo reminders.
 - **sharing** — friend codes, per-list/per-recipe members, and list invite
   links (`/api/lists/invites/*`).
-- **AI** — images go through fal.ai with `FAL_KEY` (`fal-ai/flux/schnell`,
-  `FalImageGenerator`). Text goes to the Gemini API with `GEMINI_API_KEY`
-  (`FalLlmClient`, `generateContent`, default model `gemini-3.5-flash-lite`)
+- **AI** — every AI call goes through OpenRouter with one `OPENROUTER_API_KEY`,
+  so spend and budget limits live in one OpenRouter account. Images use the
+  Image API (`OpenRouterImageGenerator`, default
+  `black-forest-labs/flux-3-image-klein`, re-encoded to WebP). Text uses chat
+  completions (`OpenRouterLlmClient`, default `google/gemini-3.5-flash-lite`)
   for recipe import, tagging, substitutes, item aisles and spoken-item
-  parsing. Every call uses native structured output: the request carries a
-  JSON schema generated from the call's Zod schema, so there is no
-  brace-slicing and no validation re-prompt (an invalid reply is a 502).
-  `FAL_KEY` no longer enables any text AI: create the `GEMINI_API_KEY`
-  secret in the deployment (Dokploy `tandra-api` environment) before
-  releasing this change, or recipe import, tagging, substitutes, item aisles
-  and voice add answer `503 ai_disabled` until it exists.
-  Recipe import
+  parsing. Every text call asks for strict `json_schema` output generated
+  from the call's Zod schema and only routes to providers that honour it
+  (`provider.require_parameters`), so there is no brace-slicing and no
+  validation re-prompt (an invalid reply is a 502). Each call's token counts
+  and US-dollar cost are logged. Recipe import
   is JSON-LD first, then HTML heuristics; the LLM is only a third tier when
   `RECIPE_IMPORT_LLM_ENABLED`, or the sole parser when
   `RECIPE_IMPORT_LLM_FIRST`. Outbound fetches of recipe pages and images go
   through the SSRF guard in `infrastructure/safeFetch.ts`. AI routes are
   rate-limited (`middleware/aiRateLimit.ts`).
-
-  **Criterion 3 waiver (tandra #76).** The owner waived the live before/after
-  run on ~10 real recipe URLs (journal waits 192 and 194, 2026-11-19: "skip the
-  live comparison and ship on the tests and code review" and "Amend criterion 3
-  to drop the live comparison and accept the card as verified"). The build
-  sandbox has no `GEMINI_API_KEY` and no outbound network, so the run could not
-  be done. After deploy the owner can run
-  `bun run import:compare <urls.txt> --price-in N --price-out N` on commit
-  `07b40eef` (before, needs `FAL_KEY`) and on the branch head (after, needs
-  `GEMINI_API_KEY`) and diff the JSON outputs.
 - **Discover** — shared recipe library fed from the Wikibooks Cookbook and
   user-published recipes; public read-only `/api/public/discover/*` (CORS
   allow-list `PUBLIC_DISCOVER_ORIGINS`) feeds the marketing site. See
@@ -123,9 +112,10 @@ required value).
 | `BUCKET_ENDPOINT`, `BUCKET_NAME`, `BUCKET_ACCESS_KEY`, `BUCKET_SECRET_KEY` | yes | S3-compatible object store (RustFS) |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | yes | Better Auth at `/api/auth/*`: cookie-signing secret and the public origin the browser sees |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Google sign-in (both or neither) |
-| `FAL_KEY`, `FAL_MODEL`, `FAL_RECIPE_MODEL` | no | fal.ai key and model overrides (image generation only) |
-| `GEMINI_API_KEY` | no | Gemini API key for every text AI feature |
-| `RECIPE_IMPORT_LLM_ENABLED`, `RECIPE_IMPORT_LLM_FIRST`, `RECIPE_IMPORT_LLM_API_KEY`, `RECIPE_IMPORT_LLM_MODEL` | no | recipe-import LLM tier; the key falls back to `GEMINI_API_KEY`; the model defaults to `gemini-3.5-flash-lite` |
+| `OPENROUTER_API_KEY` | no | OpenRouter key for every AI feature (text and images); unset = AI off |
+| `LLM_MODEL` | no | OpenRouter text model (default `google/gemini-3.5-flash-lite`) |
+| `IMAGE_MODEL`, `RECIPE_IMAGE_MODEL` | no | OpenRouter image models for item and recipe pictures (default `black-forest-labs/flux-3-image-klein`; must accept `resolution`) |
+| `RECIPE_IMPORT_LLM_ENABLED`, `RECIPE_IMPORT_LLM_FIRST` | no | recipe-import LLM tier: third-tier fallback, or the sole parser |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | no | Web Push |
 | `OPENSEARCH_URL` | no | Discover search index; unset = Discover off |
 | `OPENSEARCH_INDEX` | no | alias the Discover index lives under (default `discovery-recipes`), so several APIs can share one engine |
@@ -366,20 +356,19 @@ the API. Mongo and RustFS persist into named volumes (`mongo-data`, `rustfs-data
 A one-shot `rustfs-init` container (the `rc` CLI) creates the configured bucket
 on first run.
 
-`GEMINI_API_KEY` and `FAL_KEY` are optional. Without them, the API wires disabled AI
-implementations and the matching AI endpoints (recipe import, ingredient
-substitutes, voice add with `GEMINI_API_KEY`; image generation with `FAL_KEY`) respond with
+`OPENROUTER_API_KEY` is optional. Without it, the API wires disabled AI
+implementations and every AI endpoint (recipe import, image generation,
+ingredient substitutes, voice add) responds with
 `503 { error: 'ai_disabled' }`. The web reads `GET /api/features` on boot
 and hides those entry points with a short "Not available on this server"
 note. The rest of the app — lists, recipes, calendar, sharing, PWA/offline,
 item/recipe creation with a default placeholder picture — works exactly as
 it does in production.
 
-`RECIPE_IMPORT_LLM_API_KEY` is also optional and, when set, is used instead of
-`GEMINI_API_KEY`. It must be a Google Gemini key: it used to be allowed to hold
-a fal key, and a leftover fal key there now makes every text AI call fail with
-a 502, so replace or unset it when upgrading. If you set only a Gemini key,
-recipe import and substitutes work but image generation stays off.
+Upgrading from fal.ai/Gemini: `FAL_KEY`, `FAL_MODEL`, `FAL_RECIPE_MODEL`,
+`GEMINI_API_KEY`, `RECIPE_IMPORT_LLM_API_KEY` and `RECIPE_IMPORT_LLM_MODEL` are
+no longer read. Set `OPENROUTER_API_KEY` before releasing, or every AI feature
+answers `503 ai_disabled` until it exists.
 
 Backups: `docker compose exec -T mongo mongodump --archive` (or
 `mongodump` to a mounted dir) for MongoDB, and an `rc mirror` (the

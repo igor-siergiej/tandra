@@ -8,14 +8,12 @@ const schema = {
     googleClientSecret: { parser: parsers.string, from: 'GOOGLE_CLIENT_SECRET', optional: true },
     connectionUri: { parser: parsers.string, from: 'CONNECTION_URI' },
     databaseName: { parser: parsers.string, from: 'DATABASE_NAME' },
-    falKey: { parser: parsers.string, from: 'FAL_KEY', optional: true },
-    geminiApiKey: { parser: parsers.string, from: 'GEMINI_API_KEY', optional: true },
-    falModel: { parser: parsers.string, from: 'FAL_MODEL', optional: true },
-    falRecipeModel: { parser: parsers.string, from: 'FAL_RECIPE_MODEL', optional: true },
+    openRouterApiKey: { parser: parsers.string, from: 'OPENROUTER_API_KEY', optional: true },
+    llmModel: { parser: parsers.string, from: 'LLM_MODEL', optional: true },
+    imageModel: { parser: parsers.string, from: 'IMAGE_MODEL', optional: true },
+    recipeImageModel: { parser: parsers.string, from: 'RECIPE_IMAGE_MODEL', optional: true },
     recipeImportLlmEnabled: { parser: parsers.boolean, from: 'RECIPE_IMPORT_LLM_ENABLED', optional: true },
     recipeImportLlmFirst: { parser: parsers.boolean, from: 'RECIPE_IMPORT_LLM_FIRST', optional: true },
-    recipeImportLlmApiKey: { parser: parsers.string, from: 'RECIPE_IMPORT_LLM_API_KEY', optional: true },
-    recipeImportLlmModel: { parser: parsers.string, from: 'RECIPE_IMPORT_LLM_MODEL', optional: true },
     bucketName: { parser: parsers.string, from: 'BUCKET_NAME' },
     bucketAccessKey: { parser: parsers.string, from: 'BUCKET_ACCESS_KEY' },
     bucketSecretKey: { parser: parsers.string, from: 'BUCKET_SECRET_KEY' },
@@ -44,7 +42,7 @@ export const config = new ConfigService(schema);
 /**
  * Snapshot of which AI features the api is wired to call. Used by the
  * `/api/features` endpoint to tell the web which controls to hide when the
- * server is self-hosted without FAL_KEY (images) / GEMINI_API_KEY or RECIPE_IMPORT_LLM_API_KEY (text AI).
+ * server is self-hosted without OPENROUTER_API_KEY, which covers every AI feature.
  */
 export interface AiFeaturesSummary {
     imageGeneration: boolean;
@@ -61,19 +59,15 @@ export interface AiFeaturesSummary {
  * through the full ConfigService cache.
  */
 export const aiFeaturesFromEnv = (env: NodeJS.ProcessEnv = process.env): AiFeaturesSummary => {
-    const falKey = env.FAL_KEY ?? '';
-    const geminiKey = env.GEMINI_API_KEY ?? '';
-    const llmKey = env.RECIPE_IMPORT_LLM_API_KEY ?? '';
-    const imageGeneration = falKey.length > 0;
-    const llm = geminiKey.length > 0 || llmKey.length > 0;
+    const ai = (env.OPENROUTER_API_KEY ?? '').length > 0;
 
     return {
-        imageGeneration,
-        recipeImport: llm,
-        ingredientSubstitutes: llm,
-        itemCategorisation: llm,
-        itemParse: llm,
-        recipeTagger: llm,
+        imageGeneration: ai,
+        recipeImport: ai,
+        ingredientSubstitutes: ai,
+        itemCategorisation: ai,
+        itemParse: ai,
+        recipeTagger: ai,
     };
 };
 
