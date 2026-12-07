@@ -35,6 +35,7 @@ interface JsonSchema {
 
 interface RequestBody {
     model?: string;
+    max_tokens?: number;
     messages?: { role: string; content: string }[];
     response_format?: { type?: string; json_schema?: { name?: string; strict?: boolean; schema?: JsonSchema } };
     provider?: { require_parameters?: boolean };
@@ -140,6 +141,14 @@ describe('LLM client: OpenRouter structured output', () => {
 
             expect(requests[0]?.body.provider).toEqual({ require_parameters: true });
             expect(requests[0]?.body).not.toHaveProperty('temperature');
+        });
+
+        it('caps the output tokens so OpenRouter does not reserve the model maximum against the balance', async () => {
+            const requests = capture();
+
+            await call(new OpenRouterLlmClient('secret'));
+
+            expect(requests[0]?.body.max_tokens).toBe(4096);
         });
     });
 
