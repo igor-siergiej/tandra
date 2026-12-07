@@ -5,6 +5,10 @@ const CHAT_COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_MODEL = 'google/gemini-3.5-flash-lite';
 const DEFAULT_TIMEOUT_MS = 15000;
 
+// The longest reply (a parsed recipe) fits well inside this. Without a cap OpenRouter reserves the model's maximum
+// output (65k tokens) against the balance and refuses the call with a 402 when the balance can't cover that.
+const MAX_OUTPUT_TOKENS = 4096;
+
 const fail = (message: string): Error => Object.assign(new Error(message), { status: 502 });
 
 export interface CompleteStructuredOptions<T> {
@@ -159,6 +163,7 @@ export class OpenRouterLlmClient {
                 },
                 body: JSON.stringify({
                     model,
+                    max_tokens: MAX_OUTPUT_TOKENS,
                     messages: [
                         { role: 'system', content: system },
                         { role: 'user', content: prompt },
