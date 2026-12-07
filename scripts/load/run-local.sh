@@ -1,6 +1,6 @@
 #!/bin/bash
 # Self-contained capacity run: throwaway API (built-in Better Auth) + throwaway Mongo database, k6 in Docker.
-# Nothing here touches staging, production, fal.ai or any real database. See README.md.
+# Nothing here touches staging, production, OpenRouter or any real database. See README.md.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -32,7 +32,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# env -i: the API gets only what is listed here, so a developer's FAL_KEY / GEMINI_API_KEY etc. can never reach it.
+# env -i: the API gets only what is listed here, so a developer's OPENROUTER_API_KEY etc. can never reach it.
 (cd "$ROOT/packages/api" && env -i PATH="$PATH" HOME="$HOME" \
     PORT="$API_PORT" \
     BETTER_AUTH_SECRET=k6-load-better-auth-secret-not-for-prod BETTER_AUTH_URL=http://localhost:4000 \

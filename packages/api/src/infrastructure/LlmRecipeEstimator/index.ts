@@ -1,10 +1,10 @@
 import type { DiscoveryEstimatedField, Ingredient } from '@tandra/types';
 
 import type { RecipeEstimate, RecipeEstimator } from '../../domain/WikibooksIngest/types';
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { recipeEstimateSchema } from './schema';
 
-export interface FalRecipeEstimatorOptions {
+export interface LlmRecipeEstimatorOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -16,13 +16,13 @@ const SYSTEM_PROMPT =
     '"servings" (whole number of portions), "difficulty" (one of "easy", "medium", "hard"). Be realistic and ' +
     'conservative. Output no prose, no markdown, no code fences.';
 
-export class FalRecipeEstimator implements RecipeEstimator {
+export class LlmRecipeEstimator implements RecipeEstimator {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalRecipeEstimatorOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmRecipeEstimatorOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

@@ -28,7 +28,7 @@ test.describe('Voice add: one-time notice', () => {
 
         await expect(page.getByRole('heading', { name: 'Before you speak' })).toBeVisible();
         await expect(page.getByText(/browser's speech service/)).toBeVisible();
-        await expect(page.getByText(/sent to fal\.ai/)).toBeVisible();
+        await expect(page.getByText(/sent to OpenRouter/)).toBeVisible();
         await expect(page.getByRole('link', { name: 'Read the privacy policy' })).toHaveAttribute(
             'href',
             'https://tandra.uk/privacy'

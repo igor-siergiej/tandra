@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
-import { FalImageGenerator } from './index';
+import { OpenRouterImageGenerator } from './index';
 
 const mockSharpInstance = {
     resize: vi.fn(),
@@ -21,14 +21,14 @@ const mockSharp = vi.fn().mockImplementation(() => mockSharpInstance);
 // Injected rather than vi.mock'd: bun keeps module mocks alive for every other test file in the run.
 const options = { processor: mockProcessImage, sharpFactory: mockSharp as never };
 
-const dataUri = (buffer: Buffer) => `data:image/png;base64,${buffer.toString('base64')}`;
+const inline = (buffer: Buffer) => ({ data: [{ b64_json: buffer.toString('base64'), media_type: 'image/png' }] });
 
-describe('FalImageGenerator', () => {
-    let generator: FalImageGenerator;
+describe('OpenRouterImageGenerator', () => {
+    let generator: OpenRouterImageGenerator;
 
     beforeEach(() => {
         vi.clearAllMocks();
-        generator = new FalImageGenerator('test-api-key', options);
+        generator = new OpenRouterImageGenerator('test-api-key', options);
         mockSharpInstance.resize.mockReturnValue(mockSharpInstance);
         mockSharpInstance.webp.mockReturnValue(mockSharpInstance);
         mockSharpInstance.withMetadata.mockReturnValue(mockSharpInstance);
@@ -36,7 +36,7 @@ describe('FalImageGenerator', () => {
 
     describe('When apiKey is empty', () => {
         it('should throw an error', async () => {
-            const generatorNoKey = new FalImageGenerator('', options);
+            const generatorNoKey = new OpenRouterImageGenerator('', options);
 
             await expect(generatorNoKey.generateImage('test prompt')).rejects.toMatchObject({
                 message: expect.stringContaining('AI is disabled'),
@@ -47,22 +47,21 @@ describe('FalImageGenerator', () => {
     });
 
     describe('When request options are provided', () => {
-        it('should send prompt, model and params to the fal endpoint', async () => {
+        it('should send prompt, model and params to the OpenRouter Image API', async () => {
             const processedBuffer = Buffer.from('processed-bytes');
             mockProcessImage.mockResolvedValue(processedBuffer);
 
             const fetchMock = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [{ url: dataUri(Buffer.from('img')) }] }),
+                json: vi.fn().mockResolvedValue(inline(Buffer.from('img'))),
             });
 
             global.fetch = fetchMock;
 
-            const recipeGenerator = new FalImageGenerator('key', {
-                model: 'fal-ai/flux/schnell',
-                imageSize: 'square_hd',
+            const recipeGenerator = new OpenRouterImageGenerator('key', {
+                model: 'black-forest-labs/flux-3-image-klein',
+                resolution: '1K',
                 outputFormat: 'jpeg',
-                numInferenceSteps: 4,
                 outputSize: 512,
                 ...options,
             });
@@ -70,22 +69,36 @@ describe('FalImageGenerator', () => {
             await recipeGenerator.generateImage('a nice recipe');
 
             const [url, init] = fetchMock.mock.calls[0];
-            expect(url).toBe('https://fal.run/fal-ai/flux/schnell');
-            expect(init.headers.Authorization).toBe('Key key');
-            const body = JSON.parse(init.body);
-            expect(body).toMatchObject({
+            expect(url).toBe('https://openrouter.ai/api/v1/images');
+            expect(init.headers.Authorization).toBe('Bearer key');
+            expect(JSON.parse(init.body)).toEqual({
+                model: 'black-forest-labs/flux-3-image-klein',
                 prompt: 'a nice recipe',
-                image_size: 'square_hd',
+                n: 1,
+                aspect_ratio: '1:1',
                 output_format: 'jpeg',
-                num_inference_steps: 4,
-                num_images: 1,
-                sync_mode: true,
+                resolution: '1K',
             });
             expect(mockProcessImage).toHaveBeenCalledWith(expect.any(Buffer), undefined, 512);
         });
+
+        it('should leave resolution out for a model configured without one', async () => {
+            mockProcessImage.mockResolvedValue(Buffer.from('processed'));
+
+            const fetchMock = vi.fn().mockResolvedValue({
+                ok: true,
+                json: vi.fn().mockResolvedValue(inline(Buffer.from('img'))),
+            });
+
+            global.fetch = fetchMock as unknown as typeof fetch;
+
+            await generator.generateImage('apple');
+
+            expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('resolution');
+        });
     });
 
-    describe('When fal API returns an error', () => {
+    describe('When the image API returns an error', () => {
         it('should throw a 502 error', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: false,
@@ -98,7 +111,7 @@ describe('FalImageGenerator', () => {
         });
     });
 
-    describe('When fal echoes the prompt in its response', () => {
+    describe('When the provider echoes the prompt in its response', () => {
         // The prompt carries the item name; the privacy notice promises logs hold no list-item text.
         it('should keep the prompt out of the error message for an API error', async () => {
             global.fetch = vi.fn().mockResolvedValue({
@@ -116,7 +129,7 @@ describe('FalImageGenerator', () => {
         it('should keep the prompt out of the error message for an unusable response', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ prompt: 'Dragonfruit Item Name', images: [] }),
+                json: vi.fn().mockResolvedValue({ prompt: 'Dragonfruit Item Name', data: [] }),
             }) as unknown as typeof fetch;
 
             const error = await generator.generateImage('Dragonfruit Item Name').catch((e: Error) => e);
@@ -126,7 +139,7 @@ describe('FalImageGenerator', () => {
         });
     });
 
-    describe('When response contains a data URI', () => {
+    describe('When response contains inline base64', () => {
         it('should decode base64 and process the image', async () => {
             const imageBuffer = Buffer.from('fake-image-bytes');
             const processedBuffer = Buffer.from('processed-bytes');
@@ -134,7 +147,7 @@ describe('FalImageGenerator', () => {
 
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [{ url: dataUri(imageBuffer) }] }),
+                json: vi.fn().mockResolvedValue(inline(imageBuffer)),
             });
 
             const result = await generator.generateImage('test prompt');
@@ -155,7 +168,9 @@ describe('FalImageGenerator', () => {
                 .fn()
                 .mockResolvedValueOnce({
                     ok: true,
-                    json: vi.fn().mockResolvedValue({ images: [{ url: 'https://cdn.fal.ai/image.png' }] }),
+                    json: vi.fn().mockResolvedValue({
+                        data: [{ url: 'https://storage.googleapis.com/openrouter-generated-media-us/v1/x.png' }],
+                    }),
                 })
                 .mockResolvedValueOnce({
                     ok: true,
@@ -175,7 +190,9 @@ describe('FalImageGenerator', () => {
                 .fn()
                 .mockResolvedValueOnce({
                     ok: true,
-                    json: vi.fn().mockResolvedValue({ images: [{ url: 'https://cdn.fal.ai/image.png' }] }),
+                    json: vi.fn().mockResolvedValue({
+                        data: [{ url: 'https://storage.googleapis.com/openrouter-generated-media-us/v1/x.png' }],
+                    }),
                 })
                 .mockResolvedValueOnce({
                     ok: false,
@@ -185,22 +202,22 @@ describe('FalImageGenerator', () => {
         });
     });
 
-    describe('When response has no image url', () => {
+    describe('When response has no image', () => {
         it('should throw a 502 error', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [{}] }),
+                json: vi.fn().mockResolvedValue({ data: [{}] }),
             });
 
             await expect(generator.generateImage('test prompt')).rejects.toMatchObject({ status: 502 });
         });
     });
 
-    describe('When response images is empty', () => {
+    describe('When response data is empty', () => {
         it('should throw a 502 error', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [] }),
+                json: vi.fn().mockResolvedValue({ data: [] }),
             });
 
             await expect(generator.generateImage('test prompt')).rejects.toMatchObject({ status: 502 });
@@ -216,7 +233,7 @@ describe('FalImageGenerator', () => {
 
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [{ url: dataUri(imageBuffer) }] }),
+                json: vi.fn().mockResolvedValue(inline(imageBuffer)),
             });
 
             const result = await generator.generateImage('test prompt');
@@ -232,7 +249,7 @@ describe('FalImageGenerator', () => {
 
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true,
-                json: vi.fn().mockResolvedValue({ images: [{ url: dataUri(imageBuffer) }] }),
+                json: vi.fn().mockResolvedValue(inline(imageBuffer)),
             });
 
             const result = await generator.generateImage('test prompt');

@@ -12,7 +12,7 @@ export const VoiceNotice = ({ onAcknowledge }: VoiceNoticeProps) => (
             Your browser's speech service (Google in Chrome, Apple in Safari) turns what you say into text. Tandra never
             receives the audio.
         </p>
-        <p>The text is then sent to fal.ai, an AI service, to turn it into list items.</p>
+        <p>The text is then sent to OpenRouter, an AI service, to turn it into list items.</p>
         <a
             href={PRIVACY_NOTICE_URL}
             target="_blank"

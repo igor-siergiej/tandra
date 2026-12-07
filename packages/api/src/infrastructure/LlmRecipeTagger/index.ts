@@ -1,9 +1,9 @@
 import type { Ingredient } from '@tandra/types';
 
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { taggedRecipeSchema } from './schema';
 
-export interface FalRecipeTaggerOptions {
+export interface LlmRecipeTaggerOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -16,13 +16,13 @@ const SYSTEM_PROMPT =
     'with ONLY a compact JSON object {"tags": string[]}. Lowercase, single words or short ' +
     'phrases, no duplicates, no punctuation.';
 
-export class FalRecipeTagger {
+export class LlmRecipeTagger {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalRecipeTaggerOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmRecipeTaggerOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

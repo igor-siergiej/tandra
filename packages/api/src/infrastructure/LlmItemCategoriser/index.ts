@@ -1,9 +1,9 @@
 import { ITEM_CATEGORIES, type ItemCategory } from '@tandra/types';
 
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { categorySchema } from './schema';
 
-export interface FalItemCategoriserOptions {
+export interface LlmItemCategoriserOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -14,13 +14,13 @@ const SYSTEM_PROMPT =
     '"pantry" for dry goods, tins, sauces, spices, oils and baking ingredients, "household" for non-food items, ' +
     '"other" only when nothing fits. Reply with ONLY a compact JSON object {"category": string}.';
 
-export class FalItemCategoriser {
+export class LlmItemCategoriser {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalItemCategoriserOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmItemCategoriserOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

@@ -1,20 +1,20 @@
 import { describe, expect, it, mock } from 'bun:test';
 
-import type { FalLlmClient, LlmResult } from '../FalLlmClient';
-import { FalIngredientSubstituter } from './index';
+import type { OpenRouterLlmClient, LlmResult } from '../OpenRouterLlmClient';
+import { LlmIngredientSubstituter } from './index';
 import { substitutesSchema } from './schema';
 
-type CompleteArgs = Parameters<FalLlmClient['completeStructured']>[0];
+type CompleteArgs = Parameters<OpenRouterLlmClient['completeStructured']>[0];
 
 const fakeClient = (impl: (args: CompleteArgs) => Promise<LlmResult<unknown>>) =>
-    ({ completeStructured: mock(impl) }) as unknown as FalLlmClient;
+    ({ completeStructured: mock(impl) }) as unknown as OpenRouterLlmClient;
 
 const result = <T>(value: T): LlmResult<T> => ({
     value,
     meta: { operation: 'ingredient.substitute', model: 'm', attempts: 1, latencyMs: 1 },
 });
 
-describe('FalIngredientSubstituter', () => {
+describe('LlmIngredientSubstituter', () => {
     it('calls the client with operation ingredient.substitute, the substitutes schema and the ingredient name in the prompt', async () => {
         let seen: CompleteArgs | undefined;
 
@@ -24,7 +24,7 @@ describe('FalIngredientSubstituter', () => {
             return result({ substitutes: ['margarine', 'coconut oil'] });
         });
 
-        const substitutes = await new FalIngredientSubstituter(client).generateSubstitutes('butter');
+        const substitutes = await new LlmIngredientSubstituter(client).generateSubstitutes('butter');
 
         expect(seen?.operation).toBe('ingredient.substitute');
         expect(seen?.system).toContain('ingredient substitutes');
@@ -42,17 +42,17 @@ describe('FalIngredientSubstituter', () => {
             return result({ substitutes: [] });
         });
 
-        await new FalIngredientSubstituter(client).generateSubstitutes('butter', 'Carbonara');
+        await new LlmIngredientSubstituter(client).generateSubstitutes('butter', 'Carbonara');
 
         expect(seen?.prompt).toBe('Ingredient: butter\nRecipe: Carbonara');
     });
 
     it('propagates a client error unchanged', async () => {
         const client = fakeClient(async () => {
-            throw Object.assign(new Error('fal.ai any-llm error: boom'), { status: 502 });
+            throw Object.assign(new Error('LLM error: boom'), { status: 502 });
         });
 
-        await expect(new FalIngredientSubstituter(client).generateSubstitutes('butter')).rejects.toMatchObject({
+        await expect(new LlmIngredientSubstituter(client).generateSubstitutes('butter')).rejects.toMatchObject({
             status: 502,
         });
     });
@@ -66,7 +66,7 @@ describe('FalIngredientSubstituter', () => {
             return result({ substitutes: [] });
         });
 
-        await new FalIngredientSubstituter(client, { model: 'x/y', timeoutMs: 9000 }).generateSubstitutes('butter');
+        await new LlmIngredientSubstituter(client, { model: 'x/y', timeoutMs: 9000 }).generateSubstitutes('butter');
 
         expect(seen?.model).toBe('x/y');
         expect(seen?.timeoutMs).toBe(9000);

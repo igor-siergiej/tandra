@@ -5,7 +5,7 @@ import { SlidingWindowLimiter } from '../infrastructure/rateLimit';
 const AI_REQUESTS_PER_HOUR = 60;
 const HOUR_MS = 60 * 60 * 1000;
 
-// One budget shared by every fal-backed route, so spreading calls across features doesn't multiply the allowance.
+// One budget shared by every AI-backed route, so spreading calls across features doesn't multiply the allowance.
 // In memory, so it is per API replica.
 const limiter = new SlidingWindowLimiter(AI_REQUESTS_PER_HOUR, HOUR_MS);
 

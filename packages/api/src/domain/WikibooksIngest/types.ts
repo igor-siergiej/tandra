@@ -45,7 +45,7 @@ export interface WikibooksSource {
     downloadImage(url: string): Promise<{ buffer: Buffer; contentType: string }>;
 }
 
-/** Tags a recipe by what it is (cuisine, diet, key ingredient); satisfied by `FalRecipeTagger`. */
+/** Tags a recipe by what it is (cuisine, diet, key ingredient); satisfied by `LlmRecipeTagger`. */
 export interface RecipeTagger {
     generateTags(title: string, ingredients: Ingredient[], instructions?: string[]): Promise<string[]>;
 }

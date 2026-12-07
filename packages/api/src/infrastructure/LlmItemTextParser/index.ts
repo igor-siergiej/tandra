@@ -1,7 +1,7 @@
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { type ParsedShoppingItem, spokenItemsSchema } from './schema';
 
-export interface FalItemTextParserOptions {
+export interface LlmItemTextParserOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -14,13 +14,13 @@ const SYSTEM_PROMPT =
     'words and anything that is not a product. Reply with ONLY a compact JSON object ' +
     '{"items": [{"name": string, "quantity"?: number, "unit"?: string}]}.';
 
-export class FalItemTextParser {
+export class LlmItemTextParser {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalItemTextParserOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmItemTextParserOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;

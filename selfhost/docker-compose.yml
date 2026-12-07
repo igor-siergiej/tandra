@@ -74,15 +74,13 @@ services:
       BUCKET_NAME: ${BUCKET_NAME:-tandra}
       BUCKET_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
       BUCKET_SECRET_KEY: ${RUSTFS_SECRET_KEY}
-      # AI features: leave GEMINI_API_KEY unset to disable the text AI (recipe-import
-      # LLM, tagging, substitutes, item aisles, voice add) and FAL_KEY unset to
-      # disable image generation. With no key the routes answer 503 ai_disabled
-      # and the UI hides the flows that need them.
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      RECIPE_IMPORT_LLM_MODEL: ${RECIPE_IMPORT_LLM_MODEL:-}
-      FAL_KEY: ${FAL_KEY:-}
-      FAL_MODEL: ${FAL_MODEL:-}
-      FAL_RECIPE_MODEL: ${FAL_RECIPE_MODEL:-}
+      # AI features (recipe-import LLM, tagging, substitutes, item aisles, voice add,
+      # image generation) all run through OpenRouter. Leave OPENROUTER_API_KEY unset to
+      # disable them: the routes answer 503 ai_disabled and the UI hides those flows.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      IMAGE_MODEL: ${IMAGE_MODEL:-}
+      RECIPE_IMAGE_MODEL: ${RECIPE_IMAGE_MODEL:-}
       WIKIBOOKS_USER_AGENT: ${WIKIBOOKS_USER_AGENT:-Tandra/1.0 (https://github.com/igor-siergiej/tandra)}
     networks:
       - internal

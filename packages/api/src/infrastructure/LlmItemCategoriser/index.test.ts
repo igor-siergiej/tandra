@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'bun:test';
 
-import { FalItemCategoriser } from './index';
+import { LlmItemCategoriser } from './index';
 import { categorySchema } from './schema';
 
-describe('FalItemCategoriser', () => {
+describe('LlmItemCategoriser', () => {
     it('returns the category from the structured reply', async () => {
         const client = { completeStructured: vi.fn().mockResolvedValue({ value: { category: 'bakery' } }) };
 
-        expect(await new FalItemCategoriser(client as never).classify('bread')).toBe('bakery');
+        expect(await new LlmItemCategoriser(client as never).classify('bread')).toBe('bakery');
         expect(client.completeStructured.mock.calls[0][0]).toMatchObject({
             operation: 'item.categorise',
             prompt: 'Item: bread',

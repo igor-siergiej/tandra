@@ -61,7 +61,7 @@ describe('VoiceAddDrawer', () => {
 
         expect(speech.start).not.toHaveBeenCalled();
         expect(screen.getByText(/browser's speech service/)).toBeInTheDocument();
-        expect(screen.getByText(/sent to fal\.ai/)).toBeInTheDocument();
+        expect(screen.getByText(/sent to OpenRouter/)).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Read the privacy policy' })).toHaveAttribute(
             'href',
             'https://tandra.uk/privacy'

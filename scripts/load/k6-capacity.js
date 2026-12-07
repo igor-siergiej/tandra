@@ -54,7 +54,7 @@ if (!ALLOWED_HOSTS.includes(host)) {
     fail(`refusing to load test '${BASE_URL}': host must be one of ${ALLOWED_HOSTS.join(', ')}`);
 }
 
-// Paths that cost money or hit third parties (fal.ai, recipe-page fetches). The script never calls
+// Paths that cost money or hit third parties (OpenRouter, recipe-page fetches). The script never calls
 // them; teardown proves it from the server's own counters.
 const FORBIDDEN_ROUTE = /\/api\/recipes\/import|\/image\/generate|\/api\/recipes\/substitutes/;
 
@@ -419,7 +419,7 @@ export function teardown(data) {
     const after = readMetrics();
 
     if (!(data.baseline && after)) {
-        console.error('AI-call check UNAVAILABLE: /api/metrics unreachable, cannot prove zero fal.ai calls');
+        console.error('AI-call check UNAVAILABLE: /api/metrics unreachable, cannot prove zero AI calls');
         aiCheckUnavailable.add(1);
         aiCalls.add(0);
 

@@ -3,22 +3,31 @@ import sharp from 'sharp';
 import type { ImageGenerator } from '../../domain/ImageService/types';
 import { processImage } from '../imageProcessor';
 
+const IMAGES_URL = 'https://openrouter.ai/api/v1/images';
+const DEFAULT_MODEL = 'black-forest-labs/flux-3-image-klein';
 const FETCH_TIMEOUT_MS = 30_000;
 
-export interface FalImageGeneratorOptions {
+export interface OpenRouterImageGeneratorOptions {
+    /** OpenRouter image model slug. */
     model?: string;
-    imageSize?: string;
-    numInferenceSteps?: number;
+    /** OpenRouter resolution tier (e.g. `768`, `1K`); omitted for models without a `resolution` parameter. */
+    resolution?: string;
     outputFormat?: 'jpeg' | 'png';
     outputSize?: number;
     processor?: typeof processImage;
     sharpFactory?: typeof sharp;
 }
 
-export class FalImageGenerator implements ImageGenerator {
+interface ImagesResponse {
+    data?: Array<{ b64_json?: string; url?: string }>;
+}
+
+const fail = (message: string): Error => Object.assign(new Error(message), { status: 502 });
+
+/** Square images through OpenRouter's Image API, re-encoded to a small WebP. */
+export class OpenRouterImageGenerator implements ImageGenerator {
     private readonly model: string;
-    private readonly imageSize: string;
-    private readonly numInferenceSteps: number;
+    private readonly resolution: string | undefined;
     private readonly outputFormat: 'jpeg' | 'png';
     private readonly outputSize: number;
     private readonly processor: typeof processImage;
@@ -26,11 +35,10 @@ export class FalImageGenerator implements ImageGenerator {
 
     constructor(
         private readonly apiKey: string,
-        options: FalImageGeneratorOptions = {}
+        options: OpenRouterImageGeneratorOptions = {}
     ) {
-        this.model = options.model ?? 'fal-ai/flux/schnell';
-        this.imageSize = options.imageSize ?? 'square';
-        this.numInferenceSteps = options.numInferenceSteps ?? 4;
+        this.model = options.model ?? DEFAULT_MODEL;
+        this.resolution = options.resolution;
         this.outputFormat = options.outputFormat ?? 'png';
         this.outputSize = options.outputSize ?? 256;
         this.processor = options.processor ?? processImage;
@@ -39,60 +47,52 @@ export class FalImageGenerator implements ImageGenerator {
 
     async generateImage(prompt: string): Promise<{ buffer: Buffer; contentType: string }> {
         if (!this.apiKey) {
-            throw Object.assign(new Error('AI is disabled on this server (FAL_KEY is not set)'), {
+            throw Object.assign(new Error('AI is disabled on this server (OPENROUTER_API_KEY is not set)'), {
                 status: 503,
                 code: 'ai_disabled',
             });
         }
 
-        // sync_mode returns the image inline as a data URI, avoiding a second fetch.
-        const response = await fetch(`https://fal.run/${this.model}`, {
+        // No response_format: the image comes back inline as base64, avoiding a second fetch.
+        const response = await fetch(IMAGES_URL, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Key ${this.apiKey}`,
+                Authorization: `Bearer ${this.apiKey}`,
+                'X-Title': 'Tandra',
             },
             signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
             body: JSON.stringify({
+                model: this.model,
                 prompt,
-                image_size: this.imageSize,
-                num_inference_steps: this.numInferenceSteps,
-                num_images: 1,
+                n: 1,
+                aspect_ratio: '1:1',
                 output_format: this.outputFormat,
-                sync_mode: true,
+                ...(this.resolution ? { resolution: this.resolution } : {}),
             }),
         });
 
         if (!response.ok) {
             // The response body can echo the prompt, which carries the item name, so it stays out of the message.
-            throw Object.assign(new Error(`fal.ai API error: HTTP ${response.status}`), { status: 502 });
+            throw fail(`OpenRouter image API error: HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as unknown;
-
-        const image = (data as { images?: Array<{ url?: string }> }).images?.[0];
+        const data = (await response.json()) as ImagesResponse;
+        const image = data.data?.[0];
         let originalBuffer: Buffer;
 
-        if (image && typeof image === 'object' && typeof image.url === 'string') {
-            const { url } = image;
+        if (image?.b64_json) {
+            originalBuffer = Buffer.from(image.b64_json, 'base64');
+        } else if (image?.url) {
+            const imageResponse = await fetch(image.url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 
-            if (url.startsWith('data:')) {
-                // Data URI: strip the "data:<mime>;base64," prefix and decode.
-                const b64 = url.slice(url.indexOf(',') + 1);
-                originalBuffer = Buffer.from(b64, 'base64');
-            } else {
-                const imageResponse = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-
-                if (!imageResponse.ok) {
-                    throw Object.assign(new Error('Failed to download image from fal.ai'), { status: 502 });
-                }
-
-                originalBuffer = Buffer.from(await imageResponse.arrayBuffer());
+            if (!imageResponse.ok) {
+                throw fail('Failed to download the generated image');
             }
+
+            originalBuffer = Buffer.from(await imageResponse.arrayBuffer());
         } else {
-            throw Object.assign(new Error('Invalid image generation response: no image in the response'), {
-                status: 502,
-            });
+            throw fail('Invalid image generation response: no image in the response');
         }
 
         // Process the image: convert to WebP, resize, and compress

@@ -1,7 +1,7 @@
-import type { FalLlmClient } from '../FalLlmClient';
+import type { OpenRouterLlmClient } from '../OpenRouterLlmClient';
 import { substitutesSchema } from './schema';
 
-export interface FalIngredientSubstituterOptions {
+export interface LlmIngredientSubstituterOptions {
     model?: string;
     timeoutMs?: number;
 }
@@ -14,13 +14,13 @@ const SYSTEM_PROMPT =
     '{"substitutes": string[]}. Each entry short (a few words at most), no duplicates, no ' +
     'explanations.';
 
-export class FalIngredientSubstituter {
+export class LlmIngredientSubstituter {
     private readonly model?: string;
     private readonly timeoutMs?: number;
 
     constructor(
-        private readonly client: FalLlmClient,
-        options: FalIngredientSubstituterOptions = {}
+        private readonly client: OpenRouterLlmClient,
+        options: LlmIngredientSubstituterOptions = {}
     ) {
         this.model = options.model;
         this.timeoutMs = options.timeoutMs;
