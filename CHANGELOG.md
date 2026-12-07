@@ -1,3 +1,10 @@
+## [2.13.1](https://github.com/igor-siergiej/tandra/compare/v2.13.0...v2.13.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **api:** cap LLM output tokens so OpenRouter does not refuse low-balance calls ([#336](https://github.com/igor-siergiej/tandra/issues/336)) ([cb77052](https://github.com/igor-siergiej/tandra/commit/cb77052c6736935f38254023b66c7e8281375f04))
+
 # [2.13.0](https://github.com/igor-siergiej/tandra/compare/v2.12.2...v2.13.0) (2026-12-07)
 
 
