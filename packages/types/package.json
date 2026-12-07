@@ -1,6 +1,6 @@
 {
   "name": "@tandra/types",
-  "version": "2.12.2",
+  "version": "2.13.0",
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",

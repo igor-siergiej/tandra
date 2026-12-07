@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.13.0",
+    "date": "2026-12-07",
+    "notes": [
+      {
+        "type": "feature",
+        "text": "Recipe import, tagging, substitutes, item aisles, voice add and AI pictures are back, now running through OpenRouter."
+      }
+    ]
+  },
+  {
     "version": "2.12.2",
     "date": "2026-12-03",
     "notes": [

@@ -1,3 +1,10 @@
+# [2.13.0](https://github.com/igor-siergiej/tandra/compare/v2.12.2...v2.13.0) (2026-12-07)
+
+
+### Features
+
+* **api:** run every AI feature through OpenRouter ([#335](https://github.com/igor-siergiej/tandra/issues/335)) ([da943b2](https://github.com/igor-siergiej/tandra/commit/da943b257f8c6008bf9f0dd318d45fad713774b6))
+
 ## [2.12.2](https://github.com/igor-siergiej/tandra/compare/v2.12.1...v2.12.2) (2026-12-03)
 
 
